@@ -365,3 +365,23 @@ name before verification. A new adapter scenario exercises both directions with
 a whitespace-bearing saved intent and trimmed CTR readback, requiring successful
 sync without writes or duplicate additions. All 34 focused engine/adapter tests
 passed; `git diff --check` passed. No full suite or app build ran.
+
+Deployment finished and verified on 2026-12-01. Marketplace still registers the
+archived integration repository, so only the two changed runtime files were
+installed through File editor under `/homeassistant/custom_components/coffey_table_recipes`;
+both read back byte-for-byte equal to published source `6f9b50f`. No Marketplace
+registration or integration configuration was changed. The validating restart
+succeeded. Startup sync at 21:57:25 UTC returned `synced`, one catch-up change,
+six mapped items and no error. A fresh manual sync at 21:57:55 UTC returned
+`synced`, zero changes and no error. Independent to-do reads showed six matching
+names/statuses after trimming surrounding whitespace, without duplicate items;
+Keep's original trailing space remains intact. The persistent-notification API
+returned an empty list, confirming automatic clearing. CTR was `loaded`, its
+Keep selection, work calendar and 10-second interval were unchanged, and the
+filtered system log contained no CTR entries after restart.
+
+The [Home Assistant best-practices skill](skill://home-assistant-best-practices/SKILL.md)
+and HomeAssistant plugin were used. No synthetic list edits, app build, Core/OS
+upgrade or backend deployment ran. No temporary deployment files or rollback
+copies were created; source rollback remains in Git. This closes the deferred
+Keep recovery deployment.
