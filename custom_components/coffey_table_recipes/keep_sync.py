@@ -197,9 +197,9 @@ class KeepSync:
         if any(item.id in mapped_keep_ids and not item.text.strip() for item in keep_items):
             raise SyncBlocked("A previously synchronized Keep item is blank; restore its text before syncing")
         result = {
-            "left": {item["id"]: {"summary": item["name"], "status": "completed" if item["checked"] else "needs_action"}
+            "left": {item["id"]: {"summary": item["name"].strip(), "status": "completed" if item["checked"] else "needs_action"}
                      for item in snapshot["items"]},
-            "right": {item.id: {"summary": item.text, "status": "completed" if item.checked else "needs_action"}
+            "right": {item.id: {"summary": item.text.strip(), "status": "completed" if item.checked else "needs_action"}
                       for item in keep_items if item.text.strip()},
         }
         for side in result.values():

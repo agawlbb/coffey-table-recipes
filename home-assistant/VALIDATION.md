@@ -354,3 +354,14 @@ whitespace recovery in both directions without another add and ambiguous
 whitespace matches remaining blocked. `git diff --check` passed. No full suite,
 app build or live list mutations ran. Home Assistant installation and live
 recovery verification remain pending an explicit deployment request.
+
+The owner subsequently requested deployment. Installed `keep_engine.py` was
+verified against the pre-patch source, updated via File editor and read back
+exactly matching `c64dcc2`. After a validating restart, recovery found the
+counterpart but reported `An addition could not be verified`: CTR trims item
+names while Keep retains surrounding whitespace. The adapter now compares
+trimmed names from both remote lists, and recovery normalizes the saved desired
+name before verification. A new adapter scenario exercises both directions with
+a whitespace-bearing saved intent and trimmed CTR readback, requiring successful
+sync without writes or duplicate additions. All 34 focused engine/adapter tests
+passed; `git diff --check` passed. No full suite or app build ran.

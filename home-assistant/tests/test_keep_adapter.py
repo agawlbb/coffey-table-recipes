@@ -84,6 +84,22 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         ctr.change.assert_not_awaited()
         self.assertIsNone(result["last_success"])
 
+    async def test_pending_whitespace_add_accepts_trimmed_ctr_readback(self):
+        for side in ("left", "right"):
+            with self.subTest(side=side):
+                adapter, ctr, keep = self.make_adapter()
+                keep.api.fetch_all_lists.return_value[0].items[0].text = " Milk "
+                adapter.state = {"rows": [{"left": None if side == "left" else "c",
+                    "right": None if side == "right" else "k", "base": None,
+                    "pending": {"side": side, "before": [],
+                                "desired": {"summary": " Milk ", "status": "needs_action"}}}]}
+                result = await adapter.sync("manual")
+                self.assertEqual(result["status"], "synced", result)
+                self.assertEqual(adapter.state["rows"][0]["base"]["summary"], "Milk")
+                ctr.change.assert_not_awaited()
+                keep.api.async_create_todo_item.assert_not_awaited()
+                keep.api.async_update_todo_item.assert_not_awaited()
+
     async def test_blank_keep_separator_does_not_block_sync_or_get_deleted(self):
         adapter, ctr, keep = self.make_adapter()
         keep.api.fetch_all_lists.return_value[0].items.extend([

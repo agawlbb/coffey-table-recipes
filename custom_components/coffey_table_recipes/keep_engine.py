@@ -69,7 +69,8 @@ class Engine:
         uid = candidates[0]
         pending["uid"] = uid
         await self.persist()
-        target = pending["desired"]
+        target = deepcopy(pending["desired"])
+        target["summary"] = target["summary"].strip()
         current = snapshots[side][uid]
         if current["summary"].strip() != target["summary"].strip():
             raise SyncBlocked("A pending addition was edited before it could be verified")
