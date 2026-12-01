@@ -170,6 +170,33 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
             await r.run()
         self.assertEqual(len(r.calls), 1)
 
+    async def test_uncertain_add_with_surrounding_whitespace_recovers_without_duplicate(self):
+        for source in ("left", "right"):
+            with self.subTest(source=source):
+                r = Remote()
+                r.data[source]["source"] = item("Horseradish sauce")
+                r.failure = "after"
+                with self.assertRaises(ConnectionError):
+                    await r.run()
+                target = "right" if source == "left" else "left"
+                r.data[target]["new1"]["summary"] = " Horseradish sauce "
+                r.failure = None
+                await r.run()
+                self.assertEqual(list(r.data[target].values()), [item("Horseradish sauce")])
+                self.assertEqual(sum(call[1] == "add" for call in r.calls), 1)
+                self.assertEqual(await r.run(), 0)
+
+    async def test_whitespace_matching_does_not_resolve_ambiguous_add(self):
+        r = Remote({"c": item()})
+        r.failure = "after"
+        with self.assertRaises(ConnectionError):
+            await r.run()
+        r.failure = None
+        r.data["right"]["another"] = item(" Milk ")
+        with self.assertRaises(SyncBlocked):
+            await r.run()
+        self.assertEqual(len(r.calls), 1)
+
     async def test_ambiguous_duplicate_add_recovery_blocks(self):
         r = Remote({"c": item()})
         r.failure = "after"

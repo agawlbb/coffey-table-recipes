@@ -48,9 +48,11 @@ class Engine:
         if not pending:
             return snapshots
         side = pending["side"]
+        # Surrounding whitespace does not make a confirmed add a different item.
+        # Still require one new identity; duplicate matches remain ambiguous.
         candidates = [uid for uid, item in snapshots[side].items()
                       if uid not in pending["before"]
-                      and item["summary"] == pending["desired"]["summary"]]
+                      and item["summary"].strip() == pending["desired"]["summary"].strip()]
         known = pending.get("uid")
         if known is not None:
             candidates = [known] if known in snapshots[side] else []
@@ -69,9 +71,9 @@ class Engine:
         await self.persist()
         target = pending["desired"]
         current = snapshots[side][uid]
-        if current["summary"] != target["summary"]:
+        if current["summary"].strip() != target["summary"].strip():
             raise SyncBlocked("A pending addition was edited before it could be verified")
-        if current["status"] != target["status"]:
+        if current != target:
             await self.write(side, "update", uid, target)
             snapshots = await self.read()
         if snapshots[side].get(uid) != target:

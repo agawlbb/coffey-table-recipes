@@ -333,3 +333,24 @@ The [Home Assistant best-practices skill](skill://home-assistant-best-practices/
 and Marketplace, File editor proxy, validating restart and integration/log tools
 were used. No entity IDs or existing configuration options were changed. Old-host
 DNS is still needed for clients not yet updated and existing old-host shared links.
+
+# Google Keep uncertain-add whitespace recovery — 2026-12-01
+
+Live inspection found Google Keep sync `not_confirmed` with an uncertain-add
+error. Both lists exposed the same five item names and incomplete statuses,
+except Keep's `Horseradish sauce ` had a trailing space. The saved pending intent
+was not inspected, so this is a matching recovery defect, not a verified diagnosis
+of the stored intent.
+
+Recovery now matches surrounding whitespace while still requiring exactly one
+new target identity. It normalizes that existing item's text through an update
+and verifies a fresh read before completing recovery; it does not replay the add.
+Missing additions, substantive text edits, ambiguous duplicates and failed reads
+retain their existing protections.
+
+Validation: `python3 -m unittest discover -s home-assistant/tests -p
+test_keep_engine.py -v` passed all 22 focused engine tests. New cases cover
+whitespace recovery in both directions without another add and ambiguous
+whitespace matches remaining blocked. `git diff --check` passed. No full suite,
+app build or live list mutations ran. Home Assistant installation and live
+recovery verification remain pending an explicit deployment request.
