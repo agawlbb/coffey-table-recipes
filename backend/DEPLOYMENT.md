@@ -133,3 +133,23 @@ on the same socket after 66 seconds without sending messages. An initial probe
 waited 81 seconds and hit the existing 70-second client timeout; correcting the
 probe to stay below that timeout passed. This verifies read-only socket
 continuity, not SQL idle release while other clients remain active.
+
+### Website import recovery — December 7, 2026
+
+Deployed source `ccfe196` by transferring only `src/RecipeImportService.php`
+in place and restarting the existing container. Prior/live hashes were checked
+for each correction; final SHA-256 is
+`c09ccaabb7933e865fd7a2fe94c70bf22a6a30fd476bb5ba923d3a9c241f9565`.
+Food & Wine challenges the VPS even with a browser user agent. Live web access
+and recognition of completed page-open provenance let the exact reported URL
+prepare a verified draft: seven ingredients, nine formatted steps, no questions.
+No recipe save or database mutation occurred. All 23 focused website-import
+checks and PHP syntax checks passed in development.
+
+HTTPS health and both domain-root associations returned 200 JSON. Existing
+private settings, all backend container settings and 14 unrelated running
+containers were preserved. The live backend already used CpuShares=4096 and
+uncapped `cpu.max`; no CPU/infrastructure setting was changed by this deployment.
+Running status, zero restart-loop count/OOM events and source hash were verified.
+No app/image build, dependency install, schema change, deployment staging or
+rollback artifact. No deployment or app build remains pending for this repair.

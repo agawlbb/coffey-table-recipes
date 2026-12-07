@@ -252,6 +252,26 @@ considered search-result `sources`. Completed page-open URLs now also establish
 provenance. Failed opens, wrong sources and missing recipe content are still
 rejected. All 23 focused website-import checks and both PHP syntax checks pass;
 four added cases cover an exact opened recipe with no search results and failed,
-wrong-variant or wrong-domain opens. Deployment and live verification of this
-correction remain pending; no app build is needed.
+wrong-variant or wrong-domain opens.
+
+### Requested deployment verified — 2026-12-07
+
+Final source `ccfe196` is deployed. The installed `RecipeImportService.php`
+SHA-256 is `c09ccaabb7933e865fd7a2fe94c70bf22a6a30fd476bb5ba923d3a9c241f9565`.
+A live draft-only import from the actual backend used the existing approved AI
+configuration and completed successfully: exact source URL, Molten Chocolate
+Cake, seven ingredients, nine formatted steps, zero clarification questions.
+The page was opened through live web search despite the direct VPS challenge.
+No recipe or other user data was saved; no photo was added to this draft.
+
+Public HTTPS health and both domain-root association documents returned 200
+JSON. The backend is running with zero restart-loop count/OOM events. The
+existing private configuration fingerprint, container settings and 14 unrelated
+running-container identities/images were preserved. Production already used
+CpuShares=4096 with uncapped `cpu.max`; this source-only deployment preserved
+that setting rather than applying the older 1024-share deployment example.
+Only the PHP file was transferred in place and the existing container restarted;
+no runtime/dependency/image/schema changes or app build occurred. No staging,
+rollback copy, temporary file or generated artifact remains. VM/VPS free disk
+was 94/33 GiB. No further deployment or app build is needed for this repair.
 No task files or generated artifacts were retained.
