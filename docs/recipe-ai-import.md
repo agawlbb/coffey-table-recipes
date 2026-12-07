@@ -215,3 +215,24 @@ Commands (using the existing development container):
 
 Changed Dart files were formatted. No full suite, app build, live AI request,
 release, or deployment was performed. Task base: `58c3ea0` from `origin/main`.
+
+## Food & Wine direct reading — 2026-12-07
+
+The reported `https://www.foodandwine.com/molten-chocolate-cake-6419442`
+import failed before recipe extraction: the bare
+`CoffeyTableRecipes/1.0 RecipeImport` user agent received HTTP 403 with no
+Recipe data. A browser user agent received HTTP 200 from the same VM.
+The importer now uses a browser-compatible user agent that still identifies
+Coffey Table Recipes. DNS pinning, public-address validation, HTTPS, redirect,
+timeout and response-size limits remain unchanged; cached search remains the
+fallback for pages that cannot be read directly.
+
+Validation in the development container: PHP syntax check passed and
+`php backend/tests/website_import.php` passed all 19 checks, including redirect
+provenance, private-destination rejection, direct extraction and verified cached
+fallback. A live call through the corrected importer’s direct-reading method
+retrieved the exact URL and parsed Molten Chocolate Cake with seven ingredient
+entries, eight direction entries and one image candidate. No AI request, image
+download, recipe save, full suite, app build or deployment was performed.
+Backend deployment is pending an explicit request; this fix needs no app build.
+No task files or generated artifacts were retained.

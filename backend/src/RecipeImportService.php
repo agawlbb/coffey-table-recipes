@@ -102,7 +102,8 @@ final class RecipeImportService
                 $curl=curl_init($url); $html=''; $overflow=false;
                 curl_setopt_array($curl,[CURLOPT_RETURNTRANSFER=>false,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_CONNECTTIMEOUT=>8,CURLOPT_TIMEOUT=>max(1,(int)ceil($deadline-microtime(true))),
                     CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_RESOLVE=>[$host.':443:'.(str_contains($ip,':') ? '['.$ip.']' : $ip)],CURLOPT_PROXY=>'',
-                    CURLOPT_USERAGENT=>'CoffeyTableRecipes/1.0 RecipeImport',CURLOPT_WRITEFUNCTION=>static function($ch,$chunk) use (&$html,&$overflow) {
+                    // Some recipe sites reject bare bot agents but accept browser-compatible clients.
+                    CURLOPT_USERAGENT=>'Mozilla/5.0 (compatible; CoffeyTableRecipes/1.0; +https://ctr.coffeybean.com)',CURLOPT_WRITEFUNCTION=>static function($ch,$chunk) use (&$html,&$overflow) {
                         if (strlen($html)+strlen($chunk)>2*1024*1024) { $overflow=true; return 0; } $html.=$chunk; return strlen($chunk);
                     }]);
                 $ok=curl_exec($curl);
