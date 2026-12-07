@@ -605,6 +605,8 @@ PROMPT;
             $source=$result['website_source_url'] ?? null; $sources=[];
             foreach ($response['output'] ?? [] as $item) if (($item['type'] ?? '')==='web_search_call' && ($item['status'] ?? '')==='completed') {
                 foreach ($item['action']['sources'] ?? [] as $entry) if (isset($entry['url'])) $sources[]=$entry['url'];
+                // Opening the exact page need not also return it as a search result.
+                if (($item['action']['type'] ?? '')==='open_page' && is_string($item['action']['url'] ?? null)) $sources[]=$item['action']['url'];
             }
             $host=preg_replace('/^www\./','',parse_url($url,PHP_URL_HOST));
             $identity=static function(string $value): string {

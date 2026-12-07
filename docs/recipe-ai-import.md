@@ -244,6 +244,14 @@ The fallback now permits live public web access and asks to open the exact URL.
 The source-domain filter, three-call limit, canonical-source verification and
 ingredient/direction requirements remain in place. The former cache-only test
 assertion specified an implementation restriction that prevented recovering the
-requested recipe; it now checks that live page reading is enabled. Deployment
-and live verification of this follow-up remain pending; no app build is needed.
+requested recipe; it now checks that live page reading is enabled.
+
+Live verification of `5cdb4c4` showed an additional provenance bug: the provider
+completed an `open_page` action for the exact recipe URL, but the importer only
+considered search-result `sources`. Completed page-open URLs now also establish
+provenance. Failed opens, wrong sources and missing recipe content are still
+rejected. All 23 focused website-import checks and both PHP syntax checks pass;
+four added cases cover an exact opened recipe with no search results and failed,
+wrong-variant or wrong-domain opens. Deployment and live verification of this
+correction remain pending; no app build is needed.
 No task files or generated artifacts were retained.

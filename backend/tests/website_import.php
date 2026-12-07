@@ -9,7 +9,8 @@ $config=['api_key'=>'fixture','model'=>'gpt-5.4-mini'];
 $base='https://93.184.216.34';
 $source=$base.'/recipe3-12345';
 $reply=['recipe'=>['title'=>'Fixture soup','ingredients'=>[['original_text'=>'1 cup water','ingredient_name'=>'water']],'steps'=>[['instruction'=>'Simmer 2 minutes','actions'=>[['action_type'=>'timer','duration_seconds'=>120]]]]],'questions'=>[],'website_source_url'=>$source];
-$answer=static fn($r,$sources=[])=>['status'=>200,'body'=>json_encode(['status'=>'completed','output'=>[
+$answer=static fn($r,$sources=[],$opened=[])=>['status'=>200,'body'=>json_encode(['status'=>'completed','output'=>[
+    ...array_map(fn($page)=>['type'=>'web_search_call','status'=>$page['status']??'completed','action'=>['type'=>'open_page','url'=>$page['url']]],$opened),
     ['type'=>'web_search_call','status'=>'completed','action'=>['sources'=>array_map(fn($url)=>['url'=>$url],$sources)]],
     ['type'=>'message','content'=>[['type'=>'output_text','text'=>json_encode($r)]]]
 ]])];
@@ -48,6 +49,13 @@ webExpect($draft['recipe']['source_url']===$source && $draft['preprocessing']===
 $service=new RecipeImportService($config,sys_get_temp_dir(),fn()=>$answer($reply,['http://93.184.216.34/recipe3-12345/']),$blocked);
 $equivalent=$service->analyze(['kind'=>'website','url'=>$base.'/recipe3.html'],'fixture');
 webExpect($equivalent['recipe']['source_url']===$source.'/','Equivalent source protocol/trailing slash failed verification');
+$service=new RecipeImportService($config,sys_get_temp_dir(),fn()=>$answer($reply,[],[['url'=>$source]]),$blocked);
+$opened=$service->analyze(['kind'=>'website','url'=>$base.'/recipe3.html'],'fixture');
+webExpect($opened['recipe']['source_url']===$source && $opened['recipe']['ingredients']!==[] && $opened['recipe']['steps']!==[],'Exact opened recipe page was rejected without search results');
+foreach ([['url'=>$source,'status'=>'failed'],['url'=>$base.'/recipe2-12345'],['url'=>'https://example.com/recipe3-12345']] as $page) {
+    $service=new RecipeImportService($config,sys_get_temp_dir(),fn()=>$answer($reply,[],[$page]),$blocked);
+    webReject(fn()=>$service->analyze(['kind'=>'website','url'=>$base.'/recipe3.html'],'fixture'));
+}
 foreach (['no_sources','wrong_variant','wrong_domain','no_ingredients'] as $failure) {
     $bad=$reply; $sources=[$source];
     if ($failure==='no_sources') $sources=[];
