@@ -23,7 +23,7 @@ permission descriptions apply; browser camera access depends on the browser/devi
 The importer accepts HTTP and HTTPS links; the backend upgrades HTTP to HTTPS.
 The authenticated backend extracts Recipe JSON-LD first, otherwise removes page
 noise. It follows a bounded set of redirects after checking every destination.
-If direct extraction fails, the same AI request can use cached public web search
+If direct extraction fails, the same AI request can use live public web search
 on the original website, retaining a verified canonical recipe source. A missing
 or mismatched source returns an actionable paste-text error rather than an
 invented recipe. HTTP/HTTPS frontend tests and shared-import regressions pass.
@@ -234,5 +234,16 @@ fallback. A live call through the corrected importer’s direct-reading method
 retrieved the exact URL and parsed Molten Chocolate Cake with seven ingredient
 entries, eight direction entries and one image candidate. No AI request, image
 download, recipe save, full suite, app build or deployment was performed.
-Backend deployment is pending an explicit request; this fix needs no app build.
+Initial deployment of `0ee6213` exposed a second restriction: the VPS received
+HTTP 403 with `cf-mitigated: challenge` even with a full browser user agent.
+The VM result did not establish production access. The existing cache-only
+fallback also failed a live import check: its returned sources were unrelated
+Food & Wine event PDFs, so source verification correctly rejected the draft.
+
+The fallback now permits live public web access and asks to open the exact URL.
+The source-domain filter, three-call limit, canonical-source verification and
+ingredient/direction requirements remain in place. The former cache-only test
+assertion specified an implementation restriction that prevented recovering the
+requested recipe; it now checks that live page reading is enabled. Deployment
+and live verification of this follow-up remain pending; no app build is needed.
 No task files or generated artifacts were retained.

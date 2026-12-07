@@ -38,13 +38,13 @@ $service=new RecipeImportService($config,sys_get_temp_dir(),fn()=>throw new Runt
 webReject(fn()=>$service->analyze(['kind'=>'website','url'=>$base.'/old'],'fixture'));
 $blocked=static fn()=>['status'=>403,'type'=>'text/html','html'=>'Access denied'];
 $service=new RecipeImportService($config,sys_get_temp_dir(),function($payload) use ($answer,$reply,$source) {
-    webExpect($payload['tools'][0]['external_web_access']===false,'Fallback must use cached public content');
+    webExpect($payload['tools'][0]['external_web_access']===true,'Fallback cannot read live recipe pages');
     webExpect($payload['tools'][0]['filters']['allowed_domains']===['93.184.216.34'],'Fallback escaped source domain');
     webExpect($payload['max_tool_calls']===3 && $payload['tool_choice']==='required','Search budget or required tool missing');
     return $answer($reply,[$source]);
 },$blocked);
 $draft=$service->analyze(['kind'=>'website','url'=>$base.'/recipe3.html'],'fixture');
-webExpect($draft['recipe']['source_url']===$source && $draft['preprocessing']==='cached website search','Verified cached source not retained');
+webExpect($draft['recipe']['source_url']===$source && $draft['preprocessing']==='website search','Verified search source not retained');
 $service=new RecipeImportService($config,sys_get_temp_dir(),fn()=>$answer($reply,['http://93.184.216.34/recipe3-12345/']),$blocked);
 $equivalent=$service->analyze(['kind'=>'website','url'=>$base.'/recipe3.html'],'fixture');
 webExpect($equivalent['recipe']['source_url']===$source.'/','Equivalent source protocol/trailing slash failed verification');
