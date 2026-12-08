@@ -97,3 +97,27 @@ async def test_clearing_selection_publishes_empty_dates(hass):
     sent.assert_awaited_once_with({'dates': []}, resource='work-calendar')
     for stop in cleanup:
         stop()
+
+
+async def test_missing_calendar_waits_for_availability_event(hass):
+    cleanup = []
+    sent = AsyncMock()
+    def create_task(hass, coroutine, name):
+        return hass.async_create_task(coroutine)
+    entry = SimpleNamespace(options={'work_calendar': 'calendar.missing'},
+        runtime_data=SimpleNamespace(client=SimpleNamespace(socket=SimpleNamespace(request=sent))),
+        async_on_unload=cleanup.append, async_create_background_task=create_task)
+    with patch.object(type(hass.services), 'async_call', return_value={
+            'calendar.missing': {'events': []}}) as fetch:
+        await async_setup_work_calendar(hass, entry)
+        await hass.async_block_till_done()
+        from pytest_homeassistant_custom_component.common import async_fire_time_changed
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=65))
+        await hass.async_block_till_done()
+        fetch.assert_not_called()
+        sent.assert_not_awaited()
+        hass.states.async_set('calendar.missing', 'off')
+        await hass.async_block_till_done()
+        sent.assert_awaited_once_with({'dates': []}, resource='work-calendar')
+    for stop in cleanup:
+        stop()

@@ -89,7 +89,12 @@ async def async_setup_work_calendar(hass, entry):
                         subscribed_range = (start, end)
                     state = hass.states.get(entity_id)
                     if state is None or state.state in ("unavailable", "unknown"):
-                        raise HomeAssistantError("Calendar unavailable")
+                        # Availability has its own state-change subscription.
+                        # Preserve prior dates and sleep until that event arrives.
+                        if retry is not None:
+                            retry()
+                            retry = None
+                        return
                     if supplied is None:
                         response = await hass.services.async_call("calendar", "get_events", {
                             "entity_id": entity_id, "start_date_time": start.isoformat(), "end_date_time": end.isoformat(),
