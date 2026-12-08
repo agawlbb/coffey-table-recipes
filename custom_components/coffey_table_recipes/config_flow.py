@@ -1,4 +1,4 @@
-"""Sign in, choose a household, and configure refresh timing in the UI."""
+"""Sign in, choose a household, and configure optional integrations."""
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
@@ -6,7 +6,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import entity_registry as er, selector
 from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, SelectSelectorMode, TextSelector, TextSelectorConfig, TextSelectorType
 from .api import ApiError, Client
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .const import DOMAIN
 from .keep_sync import CONF_KEEP_LIST, CONF_KEEP_TARGET, resolve_keep_selection
 from .keep_engine import SyncBlocked
 
@@ -95,7 +95,7 @@ class OptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         errors = {}
         if user_input is not None:
-            options = {"scan_interval": user_input["scan_interval"], "work_calendar": user_input.get("work_calendar")}
+            options = {"work_calendar": user_input.get("work_calendar")}
             entity_id = user_input.get(CONF_KEEP_LIST)
             try:
                 if entity_id:
@@ -107,8 +107,6 @@ class OptionsFlow(config_entries.OptionsFlow):
         target = self.config_entry.options.get(CONF_KEEP_TARGET)
         selected = er.async_get(self.hass).async_get_entity_id("todo", "google_keep_sync", target["keep_unique"]) if target else None
         return self.async_show_form(step_id="init", data_schema=vol.Schema({
-            vol.Required("scan_interval", default=self.config_entry.options.get("scan_interval", DEFAULT_SCAN_INTERVAL)):
-                vol.All(vol.Coerce(int), vol.Range(min=5, max=300)),
             vol.Optional("work_calendar", default=self.config_entry.options.get("work_calendar")): vol.Any(None, selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="calendar"))),
             vol.Optional(CONF_KEEP_LIST, default=selected): vol.Any(None, selector.EntitySelector(

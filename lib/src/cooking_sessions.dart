@@ -264,7 +264,21 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
                   (user) => user?.uid,
                 ))
             .listen((uid) => unawaited(_account(uid)));
-    _presence = Timer.periodic(const Duration(seconds: 20), (_) {
+    _syncPresenceTimer();
+  }
+
+  void _syncPresenceTimer() {
+    if (!_started ||
+        _disposed ||
+        !_foreground ||
+        visibleSession == null ||
+        session(visibleSession!) == null ||
+        !joined(session(visibleSession!)!)) {
+      _presence?.cancel();
+      _presence = null;
+      return;
+    }
+    _presence ??= Timer.periodic(const Duration(seconds: 20), (_) {
       if (_foreground && visibleSession != null) {
         unawaited(presence(visibleSession!, true).catchError(_failed));
       }
@@ -315,6 +329,7 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
     _uid = uid;
     _loaded = false;
     visibleSession = null;
+    _syncPresenceTimer();
     sessions.clear();
     _feedback.clear();
     offered.clear();
@@ -461,6 +476,7 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
     error = null;
     if (visibleSession != null && session(visibleSession!) == null) {
       visibleSession = null;
+      _syncPresenceTimer();
     }
     notifyListeners();
     unawaited(_applyNative(data, generation).catchError(_failed));
@@ -731,6 +747,7 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
     } else if (visibleSession == id) {
       visibleSession = null;
     }
+    _syncPresenceTimer();
     await change(id, 'presence', {'open': open});
   }
 
@@ -819,6 +836,7 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(presence(visible, false).catchError(_failed));
       visibleSession = visible; // Remember the route for foreground return.
     }
+    _syncPresenceTimer();
   }
 
   @override

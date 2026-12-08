@@ -29,6 +29,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen>
     with WidgetsBindingObserver {
   Timer? _timer;
   Timer? _cooldownTimer;
+  bool _foreground = true;
   int get _remainingSeconds =>
       (InvitationVerification.resendRemaining(widget.user.uid).inMilliseconds /
               1000)
@@ -44,7 +45,10 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
+    _foreground =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _startChecking();
     _refresh();
     InvitationVerification.changes.addListener(_signupAttemptChanged);
     _signupAttemptChanged();
@@ -83,7 +87,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen>
     _cooldownTimer?.cancel();
     if (!mounted) return;
     setState(() {});
-    if (_remainingSeconds > 0) {
+    if (_foreground && _remainingSeconds > 0) {
       _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
         if (!mounted || _remainingSeconds == 0) timer.cancel();
         if (mounted) setState(() {});
@@ -102,14 +106,26 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
+      _startChecking();
       _refresh();
       _updateCooldown();
+    } else {
+      _timer?.cancel();
+      _timer = null;
+      _cooldownTimer?.cancel();
+    }
+  }
+
+  void _startChecking() {
+    if (_foreground) {
+      _timer ??= Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
     }
   }
 
   Future<void> _refresh() async {
-    if (_checking) return;
+    if (_checking || !_foreground) return;
     _checking = true;
     try {
       await widget.refresh();

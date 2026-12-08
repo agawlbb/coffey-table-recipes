@@ -31,7 +31,12 @@ final class RecipeImageOptimizer {
         return !is_link($path) && is_file($path) ? $path : null;
     }
 
-    /** Directory scanning happens in the background worker, never in an upload request. */
+    public function needsOptimization(string $name): bool {
+        $source=$this->source($name);
+        return $source!==null && !$this->completed($source);
+    }
+
+    /** Startup and notification-overflow recovery only. */
     public function pending(): array {
         $pending=[];
         foreach (scandir($this->mediaDirectory) ?: [] as $name) {

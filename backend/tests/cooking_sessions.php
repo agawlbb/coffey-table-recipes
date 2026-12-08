@@ -17,6 +17,7 @@ $create=['session_id'=>$id,'household_id'=>'1','recipe_id'=>'1','installation_id
 try {
  $s=$service->request('1','alice','/me/cooking-sessions',$create)['session'];
  expectCooking($s['idle_ms']===6000000,'Total time used without double-counting prep/cook');
+ expectCooking($service->nextWakeAt()===$now+60000,'Presence expiry supplies the next wake deadline');
  expectCooking($s['joined_devices']===[$a],'Origin automatically joins');
  expectCooking(!isset($s['recipe']['source_text'],$s['operations'],$s['users']),'Snapshot contains cooking content only');
  expectCooking($service->request('1','alice','/me/cooking-sessions',$create)['session']['revision']===$s['revision'],'Create replay does not create a second session');

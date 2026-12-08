@@ -15,7 +15,7 @@ class ApiError(Exception):
 
 
 class Client:
-    def __init__(self, session, token=None, *, store=None, on_change=None):
+    def __init__(self, session, token=None, *, store=None, on_change=None, on_status=None):
         self.session, self.token = session, token
         self._lock = asyncio.Lock()
         self._state_lock = asyncio.Lock()
@@ -27,7 +27,7 @@ class Client:
         self._load_lock = asyncio.Lock()
         self._last_edit_ms = 0
         self._drain_task = None
-        self.socket = ShoppingSocket(session, token, self._receive) if token else None
+        self.socket = ShoppingSocket(session, token, self._receive, on_status=on_status) if token else None
 
     async def load(self):
         async with self._load_lock:

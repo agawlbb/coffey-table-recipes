@@ -89,6 +89,7 @@ enum RecipeTimers {
         } catch { stopPreview(); try? session.setActive(false); throw error }
     }
     static var syncChannel: FlutterMethodChannel?
+    static var alarmObserver: Task<Void, Never>?
     static var syncTail: Task<Void, Never>?
     static func serializedSync(_ action: @escaping @MainActor () async throws -> Void) async throws {
         let previous = syncTail
@@ -112,6 +113,17 @@ enum RecipeTimers {
         }
         let channel = FlutterMethodChannel(name: "coffey_table_recipes/timers", binaryMessenger: messenger)
         syncChannel = channel
+        alarmObserver?.cancel()
+        if #available(iOS 26.0, *) {
+            alarmObserver = Task { @MainActor in
+                for await _ in AlarmManager.shared.alarmUpdates {
+                    if Task.isCancelled { return }
+                    // Reuse the same serialized read/action path as notification
+                    // buttons. Startup/resume still reconcile missed events.
+                    syncChannel?.invokeMethod("changed", arguments: nil)
+                }
+            }
+        }
         channel.setMethodCallHandler { call, result in
             Task { @MainActor in
                 do {

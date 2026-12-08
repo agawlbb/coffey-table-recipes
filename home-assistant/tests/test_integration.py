@@ -103,10 +103,31 @@ async def test_options(hass):
     result = await hass.config_entries.options.async_init(config.entry_id)
     assert result["step_id"] == "init"
     with patch("custom_components.coffey_table_recipes.api.Client.read", return_value=deepcopy(STATE)):
-        result = await hass.config_entries.options.async_configure(result["flow_id"], {"scan_interval":30})
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"work_calendar": None})
         await hass.async_block_till_done()
     assert result["type"] == "create_entry"
-    assert config.options["scan_interval"] == 30
+    assert "scan_interval" not in config.options
+
+
+async def test_shopping_waits_for_push_and_reports_connection_recovery(hass):
+    from datetime import timedelta
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from custom_components.coffey_table_recipes.shopping_socket import SocketError
+    config = await setup(hass)
+    coordinator = config.runtime_data
+    with patch.object(coordinator.client, "read") as read:
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=65))
+        await hass.async_block_till_done()
+        read.assert_not_called()
+    coordinator._connection(False, None)
+    assert not coordinator.last_update_success
+    coordinator._pushed(deepcopy(STATE))
+    coordinator._connection(True, None)
+    assert coordinator.last_update_success
+    coordinator._connection(False, SocketError(401))
+    await hass.async_block_till_done()
+    assert any(flow["context"]["source"] == "reauth" for flow in hass.config_entries.flow.async_progress())
 
 
 async def test_reauth_preserves_household(hass):

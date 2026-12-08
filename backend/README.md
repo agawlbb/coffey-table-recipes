@@ -486,3 +486,26 @@ connections or lowering server-wide idle timeouts would change correctness.
 No job concurrency, heartbeat frequency, expiry timing, query behavior or global
 MariaDB settings are reduced by this change. A request after an idle release
 pays a new local database handshake; no throughput benchmark is claimed.
+
+
+## Event-driven operation — December 8, 2026
+
+Worker stdout readiness and EOF now drive AI/account completion. Timeout/progress
+timers exist only for running requests. Linux inotify 3.0.1 is required by the PHP
+runtime. Photo close-write/atomic-publish events wake the separate optimizer; one
+image is processed per second while work exists, preserving originals and restart
+recovery. Startup and notification-overflow recovery scan existing pending files.
+No photo timer runs when idle; failed pending work has a one-shot retry.
+
+Cooking state writes recalculate one timer for the next presence, session-expiry
+or seven-day retention transition. Startup recovers overdue sessions. Existing
+expiry rules, background notifications and snapshot broadcasts remain in place.
+Authentication/inactivity and database idle release use individual deadlines.
+OCR/PDF child output uses stream readiness and a bounded exit-signal wait.
+
+Focused validation passed worker lifecycle, cooking/session/plan, photo safety,
+event-driven photo publication and subprocess extraction fixtures. Forty distinct
+loopback WebSocket cases cover AI/account isolation, progress, failure recovery,
+app snapshots, cooking broadcasts and deadline-only expiry. The prepared PHP
+8.4.28/inotify 3.0.1 image passed worker and photo fixtures with 256 MiB memory.
+No full suite or production-data mutation was used for development validation.

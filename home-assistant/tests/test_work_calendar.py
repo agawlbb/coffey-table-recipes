@@ -44,16 +44,16 @@ async def test_refresh_change_delete_unavailable_and_unload(hass):
     entity = SimpleNamespace(async_subscribe_events=subscribe)
     from homeassistant.components.calendar.const import DATA_COMPONENT
     hass.data[DATA_COMPONENT] = SimpleNamespace(get_entity=lambda entity_id: entity)
-    with patch('custom_components.coffey_table_recipes.work_calendar.async_track_time_interval', side_effect=lambda h,c,t: (callbacks.append(c) or Mock())), patch.object(type(hass.services), 'async_call', side_effect=get_events):
+    with patch('custom_components.coffey_table_recipes.work_calendar.async_track_point_in_time', side_effect=lambda h,c,t: (callbacks.append(c) or Mock())), patch.object(type(hass.services), 'async_call', side_effect=get_events):
         await async_setup_work_calendar(hass, entry)
         await hass.async_block_till_done()
         sent.assert_awaited_with({'dates': ['2026-11-10']}, resource='work-calendar')
         events[:] = [{'start': '2026-11-12', 'end': '2026-11-13'}]
-        subscribe.call_args.args[2](None)  # event edit without an entity state change
+        subscribe.call_args.args[2](list(events))  # edit without an entity state change
         await hass.async_block_till_done()
         sent.assert_awaited_with({'dates': ['2026-11-12']}, resource='work-calendar')
         events.clear()
-        callbacks[0](None)
+        subscribe.call_args.args[2]([])
         await hass.async_block_till_done()
         sent.assert_awaited_with({'dates': []}, resource='work-calendar')
         count = sent.await_count
@@ -75,7 +75,7 @@ async def test_calendar_option_can_be_selected_and_cleared(hass):
     for selection in ('calendar.work', None):
         result = await hass.config_entries.options.async_init(entry.entry_id)
         result = await hass.config_entries.options.async_configure(result['flow_id'], {
-            'scan_interval': 30, 'work_calendar': selection,
+            'work_calendar': selection,
         })
         assert result['type'] == 'create_entry'
         assert entry.options['work_calendar'] == selection

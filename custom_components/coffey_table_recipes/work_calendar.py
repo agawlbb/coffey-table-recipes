@@ -5,9 +5,10 @@ import logging
 from homeassistant.core import callback
 from homeassistant.components.calendar.const import DATA_COMPONENT
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.event import async_track_state_change_event, async_track_point_in_time
 from homeassistant.util import dt as dt_util
 from .shopping_socket import SocketError
+from .const import EVENT_CONNECTED
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -41,13 +42,37 @@ async def async_setup_work_calendar(hass, entry):
     last_sent = None
     unsubscribe = None
     subscribed_range = None
+    pending = False
+    retry = None
+    rollover = None
+    supplied = None
+
+    @callback
+    def events_changed(events):
+        nonlocal supplied
+        supplied = events
+        schedule()
+
+    @callback
+    def midnight(_):
+        nonlocal supplied
+        supplied = None
+        schedule()
+
+    @callback
+    def reconnected(event):
+        nonlocal last_sent
+        if event.data.get("config_entry_id") == entry.entry_id:
+            last_sent = None
+            schedule()
 
     async def refresh(_=None):
-        nonlocal last_sent, unsubscribe, subscribed_range
+        nonlocal last_sent, unsubscribe, subscribed_range, pending, retry, rollover, supplied
         async with lock:
             if stopped:
                 return
             try:
+                pending = False
                 dates = []
                 if entity_id:
                     # Keep a rolling history and upcoming planning window.
@@ -59,30 +84,49 @@ async def async_setup_work_calendar(hass, entry):
                     if entity is not None and subscribed_range != (start, end):
                         if unsubscribe is not None:
                             unsubscribe()
-                        unsubscribe = entity.async_subscribe_events(start, end, schedule)
+                        supplied = None
+                        unsubscribe = entity.async_subscribe_events(start, end, events_changed)
                         subscribed_range = (start, end)
                     state = hass.states.get(entity_id)
                     if state is None or state.state in ("unavailable", "unknown"):
                         raise HomeAssistantError("Calendar unavailable")
-                    response = await hass.services.async_call("calendar", "get_events", {
-                        "entity_id": entity_id, "start_date_time": start.isoformat(), "end_date_time": end.isoformat(),
-                    }, blocking=True, return_response=True)
-                    dates = occupied_dates(response[entity_id]["events"], start, end)
+                    if supplied is None:
+                        response = await hass.services.async_call("calendar", "get_events", {
+                            "entity_id": entity_id, "start_date_time": start.isoformat(), "end_date_time": end.isoformat(),
+                        }, blocking=True, return_response=True)
+                        events = response[entity_id]["events"]
+                    else:
+                        events = supplied
+                    dates = occupied_dates(events, start, end)
+                    if rollover is not None:
+                        rollover()
+                    next_day = datetime.combine(today + timedelta(days=1), time.min, tzinfo=dt_util.DEFAULT_TIME_ZONE)
+                    rollover = async_track_point_in_time(hass, midnight, next_day)
                 if dates != last_sent:
                     await entry.runtime_data.client.socket.request({"dates": dates}, resource="work-calendar")
                     last_sent = dates
+                if retry is not None:
+                    retry()
+                    retry = None
             except (HomeAssistantError, SocketError, ValueError, KeyError, TypeError, OSError):
                 _LOGGER.error("Could not update CTR work calendar; check the selected calendar and CTR connection. Retrying automatically")
+                if retry is not None:
+                    retry()
+                retry = async_track_point_in_time(hass, schedule, dt_util.utcnow() + timedelta(seconds=60))
+            finally:
+                if pending and not stopped:
+                    hass.loop.call_soon(schedule)
 
     @callback
     def schedule(_=None):
-        nonlocal task
+        nonlocal task, pending
+        pending = True
         if not stopped and (task is None or task.done()):
             task = entry.async_create_background_task(hass, refresh(), "CTR work calendar")
 
     if entity_id:
         entry.async_on_unload(async_track_state_change_event(hass, [entity_id], schedule))
-    entry.async_on_unload(async_track_time_interval(hass, schedule, timedelta(seconds=60)))
+    entry.async_on_unload(hass.bus.async_listen(EVENT_CONNECTED, reconnected))
 
     @callback
     def stop():
@@ -90,6 +134,10 @@ async def async_setup_work_calendar(hass, entry):
         stopped = True
         if unsubscribe is not None:
             unsubscribe()
+        if retry is not None:
+            retry()
+        if rollover is not None:
+            rollover()
         if task is not None:
             task.cancel()
     entry.async_on_unload(stop)

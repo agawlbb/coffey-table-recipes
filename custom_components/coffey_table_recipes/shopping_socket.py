@@ -15,8 +15,9 @@ class SocketError(Exception):
 
 
 class ShoppingSocket:
-    def __init__(self, session, token, on_snapshot, url=URL):
+    def __init__(self, session, token, on_snapshot, url=URL, on_status=None):
         self.session, self.token, self.on_snapshot, self.url = session, token, on_snapshot, url
+        self.on_status = on_status
         self.household = None
         self.ready = asyncio.Event()
         self.closed = False
@@ -59,6 +60,8 @@ class ShoppingSocket:
                             self.household = household
                             await self.on_snapshot(message["data"])
                             self.ready.set()
+                            if kind == "ready" and self.on_status:
+                                self.on_status(True, None)
                             delay = 1
                         elif kind == "response":
                             future = self.pending.pop(message.get("id"), None)
@@ -85,6 +88,8 @@ class ShoppingSocket:
                 if self.auth_error is None:
                     self.ready.clear()
                 self.ws = None
+                if self.on_status and not self.closed:
+                    self.on_status(False, self.auth_error)
                 for future in self.pending.values():
                     if not future.done():
                         future.set_exception(SocketError())

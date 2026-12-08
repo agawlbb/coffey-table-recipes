@@ -58,8 +58,31 @@ class CookingWireTests(unittest.IsolatedAsyncioTestCase):
         state[session]['idle_ms']=1
         for device in state[session]['devices'].values(): device['open_until']=0
         file.write_text(json.dumps(state))
-        frame=await asyncio.wait_for(self.app.receive(),35)
+        frame=await asyncio.wait_for(self.app.receive(),5)
         data=json.loads(frame.data)
         self.assertEqual(data['type'],'snapshot')
         self.assertEqual(data['data']['sessions'],[])
         self.assertEqual(data['data']['ended_sessions'][0]['id'],session)
+
+    async def test_deadline_expires_session_without_further_file_writes(self):
+        import asyncio
+        import json
+        import time
+        from pathlib import Path
+        await self.auth(self.app, scope='cooking', household=None)
+        session = uuid.uuid4().hex
+        await self.request(self.app, '/me/cooking-sessions', dict(
+            session_id=session, recipe_id='1', household_id='1',
+            installation_id=uuid.uuid4().hex, operation_id=uuid.uuid4().hex))
+        await self.message(self.app)
+        file = Path(self.runtime) / 'state/cooking/sessions.json'
+        state = json.loads(file.read_text())
+        state[session]['last_open'] = int(time.time() * 1000)
+        state[session]['idle_ms'] = 500
+        for device in state[session]['devices'].values():
+            device['open_until'] = 0
+        file.write_text(json.dumps(state))
+        frame = await asyncio.wait_for(self.app.receive(), 5)
+        data = json.loads(frame.data)['data']
+        self.assertEqual(data['sessions'], [])
+        self.assertEqual(data['ended_sessions'][0]['id'], session)

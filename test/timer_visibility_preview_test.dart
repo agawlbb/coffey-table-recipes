@@ -32,11 +32,15 @@ void main() {
         'title': 'Simmer',
       };
       final rows = [alarm, cooking];
+      var nativeReads = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-            NativeTimers.channel,
-            (call) async => call.method == 'list' ? rows : null,
-          );
+          .setMockMethodCallHandler(NativeTimers.channel, (call) async {
+            if (call.method == 'list') {
+              nativeReads++;
+              return rows;
+            }
+            return null;
+          });
       final navigator = GlobalKey<NavigatorState>();
       await tester.pumpWidget(
         MaterialApp(
@@ -48,6 +52,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final initialReads = nativeReads;
+      await tester.pump(const Duration(seconds: 11));
+      expect(nativeReads, initialReads);
       final context = tester.element(find.text('Recipe'));
       final scheduled = formatStartAlarmTime(context, deadline, now: now);
       expect(find.text(scheduled), findsOneWidget);

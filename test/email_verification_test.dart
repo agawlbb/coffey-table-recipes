@@ -31,6 +31,32 @@ void main() {
     InvitationVerification.delivery = (user) => user.sendEmailVerification();
   });
   testWidgets(
+    'verification checks pause in background and resume immediately',
+    (tester) async {
+      var checks = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EmailVerificationScreen(
+            user: PendingUser('lifecycle'),
+            refresh: () async {
+              checks++;
+            },
+            signOut: () async {},
+          ),
+        ),
+      );
+      await tester.pump();
+      final initial = checks;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump(const Duration(seconds: 20));
+      expect(checks, initial);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(checks, initial + 1);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
     'initial send cooldown survives rebuild and expires after 60 seconds',
     (tester) async {
       InvitationVerification.now = () => tester.binding.clock.now();

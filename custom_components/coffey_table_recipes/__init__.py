@@ -1,6 +1,5 @@
 """Household shopping lists for Home Assistant."""
 import asyncio
-from datetime import timedelta
 import logging
 from homeassistant.const import Platform
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -9,7 +8,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .api import ApiError, Client
 from .work_calendar import async_setup_work_calendar
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, EVENT_CHANGED, EVENT_SYNC_REQUESTED
+from .const import DOMAIN, EVENT_CHANGED, EVENT_SYNC_REQUESTED, EVENT_CONNECTED
 from .keep_sync import async_register_keep_service, async_setup_keep_sync, async_stop_keep_sync
 
 PLATFORMS = [Platform.TODO, Platform.EVENT, Platform.SENSOR]
@@ -18,16 +17,25 @@ _LOGGER = logging.getLogger(__name__)
 
 class ShoppingCoordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry):
-        super().__init__(hass, _LOGGER, name=DOMAIN, config_entry=entry,
-                         update_interval=timedelta(seconds=entry.options.get("scan_interval", DEFAULT_SCAN_INTERVAL)))
+        super().__init__(hass, _LOGGER, name=DOMAIN, config_entry=entry)
         self.entry = entry
         self.options = dict(entry.options)
         self.client = Client(async_get_clientsession(hass), entry.data["token"],
                              store=Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.shopping"),
-                             on_change=self._pushed)
+                             on_change=self._pushed, on_status=self._connection)
         self.last_event = None
         self.last_sync_requests = []
         self._snapshot_lock = asyncio.Lock()
+
+    def _connection(self, connected, error):
+        if connected:
+            if self.data is not None:
+                self.async_set_updated_data(self.data)
+            self.hass.bus.async_fire(EVENT_CONNECTED, {"config_entry_id": self.entry.entry_id})
+        else:
+            self.async_set_update_error(UpdateFailed("Shopping connection interrupted"))
+            if error is not None and error.status in (401, 403, 404):
+                self.entry.async_start_reauth(self.hass)
 
     def _pushed(self, state):
         self.async_set_updated_data(self.accept(state))

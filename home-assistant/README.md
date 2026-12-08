@@ -71,11 +71,11 @@ For automations, choose the **Shopping list changes** event entity and its
 Filter by household or config entry when several households are connected.
 Payloads contain household shopping data; avoid publishing them in public logs.
 
-Changes in HA update immediately. App changes are detected every 15 seconds by
-default. Change this in **Settings → Devices & services → CoffeyTableRecipes →
-Configure** (5–300 seconds). Initial loading and unchanged polls emit no event.
-Changes between polls are coalesced; this is snapshot synchronization, not a
-durable event log, and transient changes between polls may not be observed.
+Changes in HA update immediately. App changes arrive through the persistent
+WebSocket, including a fresh snapshot after reconnecting. There is no periodic
+shopping refresh or refresh-interval option; previously saved intervals are ignored.
+Initial loading and unchanged snapshots emit no change event. This is snapshot
+synchronization, not a durable event log.
 Revision-only or department/order changes also emit a change event.
 
 ### External list synchronization requests
@@ -88,7 +88,7 @@ automation, or enable the built-in Google Keep synchronization below. Payloads c
 `requested_at`, and `reason` (`shopping_list_opened`). The automation performs the
 actual synchronization when no built-in Keep list is selected; receiving the event does not mean the lists are in sync.
 
-Requests arrive on the next integration poll (15 seconds by default). Background
+Requests arrive through the existing WebSocket connection. Background
 app refreshes and ordinary item edits do not request synchronization. The app
 must be online and running a version containing this feature. Request failures
 do not prevent viewing the shopping list and are not replayed automatically.
@@ -188,8 +188,8 @@ MIT. See [LICENSE](LICENSE).
 management remain on inMotion. Backend deployment retires the old shopping HTTP routes; no separate switch is required.
 
 The integration maintains an authenticated household connection, immediately
-publishes pushed changes, and reconnects automatically. Its existing refresh
-interval also reconciles through that socket. The confirmed snapshot and pending
+publishes pushed changes, and reconnects automatically. Startup and reconnect
+snapshots reconcile through that socket without scheduled refreshes. The confirmed snapshot and pending
 receipt-backed changes persist in HA storage. Edits return after durable local
 storage; acknowledgements clear the outbox. Google Keep verification reads still
 require successful remote readback. Pending edits survive HA restarts and lost
@@ -208,8 +208,9 @@ and timed ends are exclusive; timed events use Home Assistant's local timezone.
 Only dates are sent to CTR. Choose the household's **Workday color** in CTR
 Settings; the planner shows a color bar with no label or tooltip.
 
-Calendar event subscriptions and entity state changes request a refresh; a
-60-second fallback poll catches other edits and retries connection failures. Your
+Calendar event subscriptions and entity state changes request a refresh. A daily
+local-midnight timer advances the rolling window. Failed updates retry after 60
+seconds, and the socket reconnect event also requests a refresh. Your
 source calendar integration may take longer to discover remote edits. Successful
 refreshes replace the dates, including removals. Unavailable calendars preserve
 the last successful dates. Clear the selection to remove markers. The rolling
@@ -230,3 +231,17 @@ are unchanged. Source validation passed the focused HTTP setup/revocation test
 and the real WebSocket authentication/push test, including the default outbound
 URL. The authorized November 17 installation was read-back verified across all 16 component files; CTR loaded after restart with existing settings retained and no filtered CTR system-log errors. See `VALIDATION.md`.
 Install the updated integration before retiring `ctr.coffeybean.com` DNS.
+
+## Event-driven operation — December 8, 2026
+
+Integration 0.4.2 removes scheduled CTR shopping reads and the calendar minute
+poll. Connection events report availability and initiate reauthentication for
+revoked credentials. The selected calendar and Keep list are preserved.
+Keep still discovers remote changes every minute because its source offers no
+push subscription; unchanged successful reads skip CTR snapshots and full
+reconciliation. Failed/unconfirmed work still retries and verifies remote writes.
+
+Focused validation: 20 HA lifecycle/calendar/Keep tests and 29 transport/adapter
+tests passed, including a virtual 65-second idle interval without shopping reads,
+reconnect availability, authentication failure, calendar edits/deletions,
+unavailability, and Keep readback preservation. Deployment is recorded separately.

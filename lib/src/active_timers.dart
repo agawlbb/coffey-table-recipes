@@ -45,7 +45,6 @@ class _ActiveTimerHostState extends State<ActiveTimerHost>
   Timer? _ticker;
   bool _refreshing = false;
   bool _foreground = true;
-  int _ticks = 0;
   bool _adding = false;
 
   @override
@@ -76,7 +75,6 @@ class _ActiveTimerHostState extends State<ActiveTimerHost>
     if (_foreground && NativeTimers.active.value.isNotEmpty) {
       _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() {});
-        if (++_ticks % 10 == 0) unawaited(_refresh());
       });
     } else {
       _ticker?.cancel();
@@ -191,23 +189,41 @@ class RunningTimersSheet extends StatefulWidget {
   State<RunningTimersSheet> createState() => _RunningTimersSheetState();
 }
 
-class _RunningTimersSheetState extends State<RunningTimersSheet> {
+class _RunningTimersSheetState extends State<RunningTimersSheet>
+    with WidgetsBindingObserver {
   Timer? _ticker;
+  bool _foreground = true;
   final Set<String> _busy = {};
   String? _error;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     NativeTimers.active.addListener(_changed);
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _changed());
+    _changed();
   }
 
   void _changed() {
+    if (_foreground && NativeTimers.active.value.isNotEmpty) {
+      _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      _ticker?.cancel();
+      _ticker = null;
+    }
     if (mounted) setState(() {});
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _changed();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     NativeTimers.active.removeListener(_changed);
     _ticker?.cancel();
     super.dispose();

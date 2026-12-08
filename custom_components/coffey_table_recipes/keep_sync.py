@@ -20,7 +20,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util.dt import utcnow
 
 from .keep_engine import Engine, SyncBlocked
-from .const import DOMAIN, EVENT_CHANGED, EVENT_SYNC_REQUESTED
+from .const import DOMAIN, EVENT_CHANGED, EVENT_SYNC_REQUESTED, EVENT_CONNECTED
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -87,9 +87,15 @@ async def async_setup_keep_sync(hass, entry):
     def periodic(now):
         sync.schedule("poll")
 
+    @callback
+    def reconnected(event):
+        if event.data.get("config_entry_id") == entry.entry_id:
+            sync.schedule("reconnected")
+
     entry.async_on_unload(hass.bus.async_listen(EVENT_CHANGED, ctr_event))
     entry.async_on_unload(hass.bus.async_listen(EVENT_SYNC_REQUESTED, ctr_event))
     entry.async_on_unload(hass.bus.async_listen("call_service", todo_event))
+    entry.async_on_unload(hass.bus.async_listen(EVENT_CONNECTED, reconnected))
     entry.async_on_unload(async_track_time_interval(hass, periodic, timedelta(seconds=60)))
     sync.schedule("startup")
 
@@ -142,6 +148,10 @@ class KeepSync:
         self.last_reason = None
         self.last_error = None
         self.changes = 0
+        self.confirmed_keep = None
+        self.confirmed_ctr = None
+        self.prefetched_keep = None
+        self.last_keep_contents = None
 
     async def load(self):
         saved = await self.store.async_load()
@@ -185,7 +195,10 @@ class KeepSync:
         ctr, keep = self.clients()
         # This API propagates authentication/network errors. Neither an unavailable
         # source nor a failed refresh can be interpreted as an empty/deleted list.
-        lists = await keep.api.fetch_all_lists()
+        lists = self.prefetched_keep
+        self.prefetched_keep = None
+        if lists is None:
+            lists = await keep.api.fetch_all_lists()
         keep_list = next((item for item in lists if item.id == self.selection["keep_list_id"]), None)
         if keep_list is None or getattr(keep_list, "trashed", False) or getattr(keep_list, "deleted", False):
             raise SyncBlocked("The selected Keep list is missing or in trash")
@@ -209,7 +222,16 @@ class KeepSync:
         # this sync without waiting for the upstream 15-minute polling interval.
         selected = keep.config_entry.data.get("lists_to_sync", [])
         keep.async_set_updated_data([item for item in lists if item.id in selected])
+        self.last_keep_contents = self.keep_contents(lists, self.selection["keep_list_id"])
         return result
+
+    @staticmethod
+    def keep_contents(lists, list_id):
+        selected = next((item for item in lists if item.id == list_id), None)
+        if selected is None or getattr(selected, "trashed", False) or getattr(selected, "deleted", False):
+            return None
+        return sorted((item.id, item.text, item.checked) for item in selected.items
+                      if not getattr(item, "deleted", False))
 
     async def write(self, side, operation, uid, item):
         ctr, keep = self.clients()
@@ -271,6 +293,23 @@ class KeepSync:
             self.publish()
             try:
                 async with asyncio.timeout(180):
+                    # Only Keep needs discovery polling. An unchanged source must
+                    # not cause CTR snapshot requests or reconciliation writes.
+                    if reason == "poll" and self.confirmed_keep is not None:
+                        ctr, keep = self.clients()
+                        lists = await keep.api.fetch_all_lists()
+                        local = ctr.client.local_state()
+                        current_ctr = {item["id"]: {"summary": item["name"].strip(),
+                            "status": "completed" if item["checked"] else "needs_action"}
+                            for item in local["items"]} if local is not None else None
+                        if (self.keep_contents(lists, self.selection["keep_list_id"]) == self.confirmed_keep
+                                and current_ctr == self.confirmed_ctr):
+                            self.status = "synced"
+                            self.publish()
+                            return {"status": self.status, "changes": 0,
+                                    "last_success": self.last_success, "error": None}
+                        self.prefetched_keep = lists
+                    self.confirmed_keep = None
                     engine = Engine(self.state, self.read, self.write, self.save)
                     self.changes = await engine.run()
                     final = await self.read()
@@ -281,18 +320,23 @@ class KeepSync:
                         if final[side] != expected:
                             raise SyncBlocked("Lists changed during the final verification; another sync is needed")
                     self.status, self.last_success = "synced", utcnow().isoformat()
+                    self.confirmed_keep = self.last_keep_contents
+                    self.confirmed_ctr = final["left"]
             except asyncio.CancelledError:
                 self.status = "not_confirmed"
                 self.last_error = "Synchronization canceled; pending additions will only be read back"
                 self.publish()
                 raise
             except Exception as err:
+                self.confirmed_keep = None
+                self.prefetched_keep = None
                 self.status = "not_confirmed"
                 self.last_error = str(err) if isinstance(err, SyncBlocked) else "A remote list operation failed or timed out"
                 _LOGGER.warning("Shopping-list synchronization not confirmed (%s)", type(err).__name__)
             try:
                 await self.store.async_save(self.record(self.state))
             except Exception:
+                self.confirmed_keep = None
                 self.status, self.last_success = "not_confirmed", previous_success
                 self.last_error = "Synchronization status could not be saved"
             notification_id = f"{DOMAIN}_sync_{self.entry.entry_id}_{type(self).__name__}"

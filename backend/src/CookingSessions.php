@@ -6,6 +6,15 @@ final class CookingSessions
 {
     private static array $pending=[];
     private bool $changed=false;
+    private ?int $nextWake=null;
+    public function nextWakeAt(): ?int { return $this->nextWake; }
+    private static function expiry(array $s): int {
+        if (($s['combined']??false) && $s['started_at']===null) return $s['dinner_at']+3600000;
+        $last=$s['last_open']; $latest=0;
+        foreach ($s['devices'] as $d) $last=max($last,$d['open_until']);
+        foreach ($s['timers'] as $t) if (!$t['cancelled']) $latest=max($latest,$t['deadline_ms']);
+        return max($last+$s['idle_ms'],$latest);
+    }
     public function __construct(private PDO|Closure $pdo, private $push = null, private ?string $directory = null, private $clock = null, private bool $deferPush=false) {}
     public static function flushPushes(): void {
         $pending=self::$pending; self::$pending=[];
@@ -29,20 +38,23 @@ final class CookingSessions
             $now=$this->now();
             foreach ($state as $id=>&$s) {
                 if ($s['ended_at']!==null) { if ($s['ended_at']<$now-7*86400000) unset($state[$id]); continue; }
-                $last=$s['last_open']; $latest=0;
                 foreach ($s['devices'] as &$d) {
-                    $last=max($last,$d['open_until']);
                     if ($d['open_until']>0 && $d['open_until']<=$now) {
                         $s['last_open']=max($s['last_open'],$d['open_until']);
                         $d['open_until']=0;
                     }
                 }
                 unset($d);
-                foreach ($s['timers'] as $t) if (!$t['cancelled']) $latest=max($latest,$t['deadline_ms']);
-                if ($now>=((($s['combined']??false) && $s['started_at']===null) ? $s['dinner_at']+3600000 : max($last+$s['idle_ms'],$latest))) { $this->end($s,$now); $expired[]=$id; }
+                if ($now>=self::expiry($s)) { $this->end($s,$now); $expired[]=$id; }
             }
             unset($s);
             $result=$action($state);
+            $this->nextWake=null;
+            foreach ($state as $s) {
+                $next=$s['ended_at']!==null ? $s['ended_at']+7*86400000+1 : self::expiry($s);
+                if ($s['ended_at']===null) foreach ($s['devices'] as $d) if ($d['open_until']>$now) $next=min($next,$d['open_until']);
+                $this->nextWake=$this->nextWake===null ? $next : min($this->nextWake,$next);
+            }
             $encoded=json_encode($state,JSON_THROW_ON_ERROR);
             $this->changed=$encoded!==$before;
             if (!$this->changed && is_file($file)) { $saved=true; return $result; }

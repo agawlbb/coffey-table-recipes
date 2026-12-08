@@ -2,6 +2,15 @@
 
 Release dates and changes are reconstructed from annotated Git tags, commit history, and project release records. Versions before 1.0 are demonstration releases; 1.0 marks the first usable release. Android retains the existing signing identity; iOS delivery and signing are recorded for each release.
 
+## 2.12.0 — 2026-12-08
+
+Build 82; tag `v2.12.0`.
+
+- Replace idle backend job polling and photo scans with process/file notifications; schedule cooking expiry at its actual deadline.
+- Use pushed HA shopping updates and calendar notifications; retain Google Keep discovery with fewer redundant synchronization reads.
+- Update native timer displays from system events and pause unnecessary app wakeups in the background, preserving alarms and active presence updates.
+- Include the deployed website-reading and Google Keep uncertain-addition recovery fixes since 2.11.2.
+
 ## 2.11.2 — 2026-11-18
 
 Build 81; tag `v2.11.2`. iOS-only TestFlight release; delivery verified.

@@ -131,6 +131,8 @@ final class RecipeImportService
         }
         if ($executable === '' || !is_file($executable) || !is_callable('proc_open')) return '';
         $file = tempnam(sys_get_temp_dir(), 'ctr-import-');
+        $oldSignals=[];
+        pcntl_sigprocmask(SIG_BLOCK,[SIGCHLD],$oldSignals);
         try {
             file_put_contents($file, $bytes);
             $command = $pdf ? [$executable,'-layout',$file,'-'] : [$executable,$file,'stdout','--psm','3'];
@@ -143,11 +145,22 @@ final class RecipeImportService
                 $status = proc_get_status($process);
                 if (!$status['running']) { $success = $status['exitcode'] === 0; break; }
                 if (microtime(true)-$start > 15 || strlen($output)>60000) { proc_terminate($process); break; }
-                usleep(20000);
+                $read=array_filter([$pipes[1],$pipes[2]],static fn($pipe)=>!feof($pipe));
+                if ($read) {
+                    $write=$except=null;
+                    $remaining=max(0,15-(microtime(true)-$start));
+                    stream_select($read,$write,$except,(int)$remaining,(int)(($remaining-(int)$remaining)*1000000));
+                } else {
+                    // A child can close stdout before exiting. Wait for its exit
+                    // signal with the remaining deadline, never an unbounded reap.
+                    $remaining=max(0,15-(microtime(true)-$start));
+                    $info=[];
+                    pcntl_sigtimedwait([SIGCHLD],$info,(int)$remaining,(int)(($remaining-(int)$remaining)*1000000000));
+                }
             } while (true);
-            $output .= stream_get_contents($pipes[1]); fclose($pipes[1]); fclose($pipes[2]); proc_close($process);
+            $output .= stream_get_contents($pipes[1]); fclose($pipes[1]); fclose($pipes[2]); if (is_resource($process)) proc_close($process);
             return $success && strlen($output)<=60000 ? self::cleanText($output) : '';
-        } finally { if (is_file($file)) unlink($file); }
+        } finally { pcntl_sigprocmask(SIG_SETMASK,$oldSignals); if (is_file($file)) unlink($file); }
     }
     /** Strict output shape prevents enum/type drift without another paid AI call. */
     public static function responseFormat(bool $variation = false, array $catalog = []): array {

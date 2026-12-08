@@ -183,6 +183,7 @@ class _CookingModeState extends State<CookingMode>
   void didPop() {
     _routeVisible = false;
     _presence(false);
+    _tick();
   }
 
   Future<void> _check(String step, bool checked) async {
@@ -273,6 +274,7 @@ class _CookingModeState extends State<CookingMode>
   }
 
   void _syncWake() {
+    _tick();
     _wakeQueue = _wakeQueue.then((_) async {
       final enable = mounted && _keepAwake && _foreground && _routeVisible;
       if (enable) {
@@ -328,6 +330,11 @@ class _CookingModeState extends State<CookingMode>
       ? '${widget.recipe['id']}:$id'
       : 'remote:session:${widget.sessionId}:$id';
   void _tick() {
+    if (!_foreground || !_routeVisible || _timers.isEmpty) {
+      _ticker?.cancel();
+      _ticker = null;
+      return;
+    }
     _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && _timers.isNotEmpty) setState(() {});
     });

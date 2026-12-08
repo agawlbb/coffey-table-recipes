@@ -52,6 +52,7 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         import asyncio
         ctr._snapshot_lock = asyncio.Lock()
         ctr.client = NS(read=AsyncMock(return_value={"items": [{"id": "c", "name": "Milk", "checked": False}]}))
+        ctr.client.local_state = lambda: ctr.client.read.return_value
         ctr.accept = lambda state: state
         ctr.async_set_updated_data = Mock()
         ctr.change = AsyncMock()
@@ -74,6 +75,29 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["left"]["c"], result["right"]["k"])
         ctr.async_set_updated_data.assert_called_once()
         keep.async_set_updated_data.assert_called_once()
+
+    async def test_unchanged_keep_discovery_does_not_request_ctr(self):
+        adapter, ctr, keep = self.make_adapter()
+        result = await adapter.sync("startup")
+        self.assertEqual(result["status"], "synced")
+        ctr.client.read.reset_mock()
+        keep.api.fetch_all_lists.reset_mock()
+        result = await adapter.sync("poll")
+        self.assertEqual(result["status"], "synced")
+        keep.api.fetch_all_lists.assert_awaited_once()
+        ctr.client.read.assert_not_awaited()
+        ctr.change.assert_not_awaited()
+
+    async def test_ctr_change_during_keep_discovery_is_not_skipped(self):
+        adapter, ctr, keep = self.make_adapter()
+        self.assertEqual((await adapter.sync("startup"))["status"], "synced")
+        ctr.client.read.reset_mock()
+        async def fetch():
+            ctr.client.read.return_value["items"][0]["name"] = "Bread"
+            return keep.api.fetch_all_lists.return_value
+        keep.api.fetch_all_lists.side_effect = fetch
+        await adapter.sync("poll")
+        self.assertGreater(ctr.client.read.await_count, 0)
 
     async def test_keep_network_failure_does_not_read_or_write_ctr(self):
         adapter, ctr, keep = self.make_adapter()

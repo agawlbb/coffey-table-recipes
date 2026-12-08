@@ -20,13 +20,10 @@ $clients = [];
 $aiJobs ??=new AiJobs();
 $accountJobs ??=new AiJobs([PHP_BINARY,__DIR__.'/account-worker.php'],'Account',85);
 $factory ??= static function (bool $reset=false, bool $idle=false): ?DataSocket {
-    static $service=null, $lastUsed=0;
-    if ($idle) {
-        if (microtime(true)-$lastUsed>=60) $service=null;
-        return null;
-    }
-    $lastUsed=microtime(true);
+    static $service=null, $idleTimer=null;
+    if ($idleTimer!==null) { Timer::del($idleTimer); $idleTimer=null; }
     if ($reset) { $service=null; return null; }
+    $idleTimer=Timer::add(60,static function() use (&$service,&$idleTimer): void { $service=null; $idleTimer=null; },[],false);
     if ($service!==null) return $service;
     $private = getenv('CTR_PRIVATE') ?: '/run/ctr-private';
     $db = json_decode(file_get_contents($private.'/database.json'), true, 16, JSON_THROW_ON_ERROR);
@@ -95,6 +92,7 @@ $worker->onConnect = static function (TcpConnection $c) use (&$clients): void {
     $c->maxSendBufferSize=32 * 1024 * 1024;
     $c->onBufferFull = static function (TcpConnection $slow): void { $slow->close(); };
     $clients[$c->id] = ['connection'=>$c, 'connected'=>time(), 'last'=>time(), 'rate'=>0, 'window'=>time()];
+    $clients[$c->id]['deadline']=Timer::add(10,static fn()=>$c->close(),[],false);
 };
 $worker->onMessage = static function (TcpConnection $c, string $text) use (&$clients, $factory, $send, $broadcast, $aiJobs,$scheduleImages,$accountJobs): void {
     $id = null;
@@ -103,6 +101,10 @@ $worker->onMessage = static function (TcpConnection $c, string $text) use (&$cli
         if (!is_array($m) || ($m['v'] ?? null) !== 1) throw new HttpError(422, 'invalid_message', 'Unsupported protocol.');
         $entry = &$clients[$c->id];
         $entry['last'] = time();
+        if (isset($entry['token'])) {
+            Timer::del($entry['deadline']);
+            $entry['deadline']=Timer::add(70,static fn()=>$c->close(),[],false);
+        }
         if (($m['type'] ?? '') === 'auth') {
             if (!is_string($m['token'] ?? null) || strlen($m['token']) > 16384) throw new HttpError(401, 'invalid_token', 'Sign in again.');
             $household = $m['household_id'] ?? null;
@@ -117,6 +119,8 @@ $worker->onMessage = static function (TcpConnection $c, string $text) use (&$cli
             }
             $entry['scope']=$scope; $entry['actor']=$actor;
             $entry['token']=$m['token']; $entry['household']=$actor['household'];
+            Timer::del($entry['deadline']);
+            $entry['deadline']=Timer::add(70,static fn()=>$c->close(),[],false);
             $data=(object)(in_array($scope,['ai','account'],true) ? [] : $service->snapshot($actor));
             $send($c, ['type'=>'ready','household_id'=>$entry['household'],'data'=>$data]);
         } else {
@@ -204,21 +208,34 @@ $worker->onMessage = static function (TcpConnection $c, string $text) use (&$cli
     catch (PDOException $e) { error_log('CTR database failure '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine()); $factory(true); $send($c,['type'=>'error','id'=>$id,'status'=>503,'error'=>['code'=>'database_unavailable','message'=>'Database connection interrupted. Retry shortly.']]); }
     catch (Throwable $e) { error_log('CTR socket failure '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine()); $send($c, ['type'=>'error','id'=>$id,'status'=>503,'error'=>['code'=>'internal_error','message'=>'Data synchronization temporarily unavailable.']]); }
 };
-$worker->onClose = static function (TcpConnection $c) use (&$clients,$aiJobs,$accountJobs): void { $aiJobs->stop((string)$c->id); $accountJobs->disconnect((string)$c->id); unset($clients[$c->id]); };
+$worker->onClose = static function (TcpConnection $c) use (&$clients,$aiJobs,$accountJobs): void { if (isset($clients[$c->id]['deadline'])) Timer::del($clients[$c->id]['deadline']); $aiJobs->stop((string)$c->id); $accountJobs->disconnect((string)$c->id); unset($clients[$c->id]); };
 // File-only expiry scans need no SQL. Notifications resolve one connection only
 // when a session actually expires; that short-lived sweep releases it afterward.
-$sweepCooking ??= static function(): bool {
+$sweepCooking ??= static function(): array {
     $push=null;
     $sessions=new CookingSessions(Closure::fromCallable('runtimeDatabase'),
         static function(array $device,array $payload) use (&$push): bool {
             $push ??=runtimeTimerPush();
             return $push->send($device,$payload);
         },null,null,true);
-    return $sessions->sweep();
+    $changed=$sessions->sweep();
+    return ['changed'=>$changed,'next'=>$sessions->nextWakeAt()];
 };
 $worker->onWorkerStart = static function () use (&$clients,$aiJobs,$accountJobs,$factory,$send,$sweepCooking): void {
-    Timer::add(30,static function() use (&$clients,$factory,$send,$sweepCooking): void {
-        try { $changed=$sweepCooking(); } catch (Throwable $e) { $changed=false; }
+    $deadline=null;
+    $refresh=null;
+    $refresh=static function() use (&$clients,$factory,$send,$sweepCooking,&$deadline,&$refresh): void {
+        if ($deadline!==null) { Timer::del($deadline); $deadline=null; }
+        try {
+            $result=$sweepCooking();
+            $changed=is_array($result) ? $result['changed'] : $result;
+            $next=is_array($result) ? $result['next'] : null;
+            if ($next!==null) $deadline=Timer::add(max(0.001,($next-microtime(true)*1000)/1000),$refresh,[],false);
+        } catch (Throwable $e) {
+            $changed=false;
+            error_log('Cooking expiry failed: '.get_class($e));
+            $deadline=Timer::add(30,$refresh,[],false);
+        }
         if ($changed) foreach ($clients as $entry) {
             if (!in_array($entry['scope']??'',['cooking','app'],true)) continue;
             try {
@@ -228,15 +245,10 @@ $worker->onWorkerStart = static function () use (&$clients,$aiJobs,$accountJobs,
             } catch (Throwable $e) { $entry['connection']->close(); }
         }
         CookingSessions::flushPushes();
-    });
-    Timer::add(0.1,static fn()=>$accountJobs->poll());
-    Timer::add(0.1,static fn()=>$aiJobs->poll());
-    Timer::add(5, static function () use (&$clients,$factory): void {
-        $factory(false,true);
-        foreach ($clients as $entry) {
-            if ((!isset($entry['token']) && time()-$entry['connected']>10) || time()-$entry['last']>70) $entry['connection']->close();
-        }
-    });
+    };
+    // Install before recovery so a concurrent child write cannot be missed.
+    $watch=new DirectoryWatch(CTR_STORAGE.'/cooking',static function(?string $name) use ($refresh): void { if ($name===null || $name==='sessions.json') $refresh(); });
+    $refresh();
 };
 $httpFactory ??= static function(bool $reset=false): ?HttpService {
     static $service=null;
@@ -271,16 +283,6 @@ $images=new Worker();
 $images->name='ctr-photo-optimizer';
 $images->count=1;
 $images->onWorkerStart=static function(): void {
-    $optimizer=new RecipeImageOptimizer(CTR_STORAGE.'/media/recipes');
-    $pending=[]; $lastScan=0;
-    Timer::add(1,static function() use ($optimizer,&$pending,&$lastScan): void {
-        try {
-            if (!$pending && time()-$lastScan>=30) {
-                $lastScan=time();
-                if (is_dir(CTR_STORAGE.'/media/recipes')) $pending=$optimizer->pending();
-            }
-            if ($pending) $optimizer->optimize(array_shift($pending));
-        } catch (Throwable $error) { error_log('Photo optimization failed: '.$error->getMessage()); }
-    });
+    new PhotoOptimizerWorker(CTR_STORAGE.'/media/recipes');
 };
 Worker::runAll();
