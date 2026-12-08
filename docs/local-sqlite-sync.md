@@ -45,6 +45,13 @@ or periodic full-library verification. The VPS sends updated snapshots before
 acknowledging writes. Account access, real input validation, and native alarm
 permissions remain in force.
 
+Cooking actions stop retrying when the server explicitly returns
+`404/session_missing` or `409/session_ended` for an existing session. Only that
+session's pending actions and cached active session are retired; matching native
+actions are acknowledged after the local transaction succeeds. Connection,
+authentication and other errors preserve pending work, as do rejected new-session
+creations. No additional age-based expiry applies to local changes.
+
 ## Focused validation
 
 Checks run in the development Docker container, without an app build or full test

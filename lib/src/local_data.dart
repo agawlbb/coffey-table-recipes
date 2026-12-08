@@ -1330,6 +1330,41 @@ class LocalData extends ChangeNotifier {
           });
         } catch (error) {
           if (!_pending.contains(entry)) continue;
+          if (RegExp(r'^/me/cooking-sessions/[a-f0-9]{32}/[^/]+$')
+                  .hasMatch(path) &&
+              error is ApiException &&
+              ((error.status == 404 && error.code == 'session_missing') ||
+                  (error.status == 409 && error.code == 'session_ended'))) {
+            // The server has confirmed these actions can no longer apply.
+            // Retire only this session, including native notification actions.
+            await _serial(() async {
+              final before = _pending.toList();
+              final retired = _pending
+                  .where((e) => _deliveryKey(e) == lane)
+                  .toList();
+              final next = _copy(_server);
+              const root = '/me/cooking-sessions';
+              final state = next[root] as Map?;
+              (state?['sessions'] as List?)?.removeWhere(
+                (s) => '$root/${s['id']}' == lane,
+              );
+              next.removeWhere((key, _) => key.startsWith('$lane/'));
+              _pending.removeWhere(retired.contains);
+              try {
+                await _commit(next, root);
+              } catch (_) {
+                _pending
+                  ..clear()
+                  ..addAll(before);
+                _rebuild();
+                rethrow;
+              }
+              for (final action in retired) {
+                onAcknowledged?.call(action);
+              }
+            });
+            continue;
+          }
           if (error is ApiException &&
               [
                 'shared_confirmation_required',

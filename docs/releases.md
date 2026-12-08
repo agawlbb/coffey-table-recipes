@@ -2181,6 +2181,21 @@ was performed. No server, HA, database or web deployment was performed.
 This later documentation commit does not move the immutable release tag.
 
 
+## Cooking-session recovery release 2.12.1 (83) — December 8, 2026
+
+Owner requested the startup cooking-session error fix and release. Existing-session
+actions confirmed missing or ended by the server are retired durably, including
+matching native notification actions, without the generic saved/retry warning.
+Other sessions, new-session creation, unrelated data and recoverable failures are
+preserved. No backend, database, HA or web changes are required.
+
+Focused validation: eight new SQLite-backed retirement/restart/recovery cases,
+37 existing SQLite/cooking/native-timer/healthy-connection cases, Dart formatting
+and affected-file analysis passed. The first run exposed three incorrect fake
+server expectations in the new tests; the fixtures were corrected to distinguish
+delivery from pushed server state, and all eight new cases then passed. No full
+suite ran. Android Drive and signed iOS TestFlight delivery are pending.
+
 ## Event-driven release 2.12.0 (82) — December 8, 2026
 
 App source/tag: `d7e1a1c1fc5c7904b3d5d8c4c6d412a3276e0e68` / `v2.12.0`.
