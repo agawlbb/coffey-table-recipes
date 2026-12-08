@@ -63,7 +63,7 @@ try {
  $now+=3500000;expectCooking(count($service->snapshot('1')['sessions'])===1,'Reopening resets expiry');
  $service->request('1','alice','/me/cooking-sessions/'.$id2.'/end',['installation_id'=>$a,'operation_id'=>bin2hex(random_bytes(16))]);
  expectCooking($service->snapshot('1')['sessions']===[],'Explicit end removes session');
- // Range metadata survives session snapshots, and only one device can consume it.
+ // Range metadata survives snapshots and repeated additions remain available.
  $rangeId=str_repeat('3',32);$create['session_id']=$rangeId;$create['operation_id']=bin2hex(random_bytes(16));
  $service->request('1','alice','/me/cooking-sessions',$create);
  $range=function($action,$body=[],$device=null)use($service,$rangeId,$a){return $service->request('1','alice','/me/cooking-sessions/'.$rangeId.'/'.$action,$body+['installation_id'=>$device??$a,'operation_id'=>bin2hex(random_bytes(16))]);};
@@ -74,11 +74,26 @@ try {
  expectCooking($snapshot['timers'][0]['extension_seconds']===120,'Expired session range retains its unused extension');
  $extend=['action_id'=>'10','deadline_ms'=>$now+120000,'extension_seconds'=>0,'extend'=>true,'cancelled'=>false,'revision'=>1,'operation_id'=>bin2hex(random_bytes(16))];
  $extended=$range('timer',$extend)['session']['timers'][0];
- expectCooking($extended['extension_seconds']===0 && $extended['revision']===2,'Session extension consumed once');
+ expectCooking($extended['extension_seconds']===120 && $extended['revision']===2,'Session extension remains available for repeated use');
  expectCooking($range('timer',$extend)['session']['timers'][0]===$extended,'Extension retry is idempotent');
  $competing=$extend;$competing['operation_id']=bin2hex(random_bytes(16));
- rejectCooking(fn()=>$range('timer',$competing,$b),409);
- $competing['revision']=2;rejectCooking(fn()=>$range('timer',$competing,$b),409);
+ $range('timer',$competing,$b);
+ $competing['revision']=2;$range('timer',$competing,$b);
+ $runningDeadline=$now+300000;
+ $range('timer',['action_id'=>'10','deadline_ms'=>$runningDeadline,'extension_seconds'=>120,'cancelled'=>false]);
+ $added=$range('timer',['action_id'=>'10','deadline_ms'=>$runningDeadline+120000,'extend'=>true,'extension_seconds'=>120,'cancelled'=>false])['session']['timers'][0];
+ expectCooking($added['deadline_ms']===$runningDeadline+120000 && $added['extension_seconds']===120,'Running Add Time extends the existing deadline and remains repeatable');
+ $now=$added['deadline_ms']+1;
+ $silence=['action_id'=>'10','cancelled'=>true,'silence'=>true,'operation_id'=>bin2hex(random_bytes(16))];
+ $quiet=$range('timer',$silence)['session']['timers'][0];
+ expectCooking($quiet['cancelled'] && $quiet['extra_offer_seconds']===120 && $quiet['extension_seconds']===0,'Silence cancels the alarm and offers a separate timer');
+ expectCooking($range('timer',$silence)['session']['timers'][0]===$quiet,'Silence retry does not duplicate an offer');
+ $now+=45000;
+ $extra=$range('timer',['action_id'=>'10','cancelled'=>false,'start_extra'=>true,'extension_seconds'=>120,'deadline_ms'=>$now+120000])['session']['timers'][0];
+ expectCooking(!$extra['cancelled'] && $extra['deadline_ms']===$now+120000 && $extra['extra_offer_seconds']===0 && $extra['extension_seconds']===120,'Extra timer starts at selection time and retains repeated extra time');
+ $now=$extra['deadline_ms']+1;
+ $quiet=$range('timer',['action_id'=>'10','cancelled'=>true,'silence'=>true])['session']['timers'][0];
+ expectCooking($quiet['extra_offer_seconds']===120,'A subsequent alarm offers the same extra time again');
  $range('timer',['action_id'=>'10','cancelled'=>true,'revision'=>2]);
  expectCooking($service->snapshot('1')['sessions'][0]['timers'][0]['extension_seconds']===0,'Cancellation cannot restore the range');
  // Notification actions bind to the old deadline, not a possibly unacknowledged local revision.
@@ -88,8 +103,8 @@ try {
  $minimum=$now+1000;
  $native(['action_id'=>'10','deadline_ms'=>$minimum,'extension_seconds'=>120,'cancelled'=>false,'revision'=>0]);$now+=1001;
  $extended=$native(['action_id'=>'10','deadline_ms'=>$now+120000,'extension_seconds'=>0,'extend'=>true,'cancelled'=>false,'revision'=>0,'expected_deadline_ms'=>$minimum])['session']['timers'][0];
- expectCooking($extended['revision']===2 && $extended['extension_seconds']===0,'Native extension survives an unacknowledged start');
- rejectCooking(fn()=>$native(['action_id'=>'10','deadline_ms'=>$now+120000,'extension_seconds'=>0,'extend'=>true,'cancelled'=>false,'revision'=>0,'expected_deadline_ms'=>$minimum]),409);
+ expectCooking($extended['revision']===2 && $extended['extension_seconds']===120,'Native extension survives an unacknowledged start and retains extra time');
+ $native(['action_id'=>'10','deadline_ms'=>$now+120000,'extension_seconds'=>120,'extend'=>true,'cancelled'=>false,'revision'=>0,'expected_deadline_ms'=>$minimum]);
  $stopped=$native(['action_id'=>'10','cancelled'=>true,'revision'=>0,'expected_deadline_ms'=>$extended['deadline_ms']])['session']['timers'][0];
  expectCooking($stopped['cancelled'] && $stopped['extension_seconds']===0,'Notification Stop clears timer and remainder');
  $native(['action_id'=>'10','cancelled'=>false,'deadline_ms'=>$now+300000,'revision'=>3]);

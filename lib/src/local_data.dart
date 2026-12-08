@@ -941,6 +941,7 @@ class LocalData extends ChangeNotifier {
             'session_id': id,
             'title':
                 '${recipe['title']} · ${named?['label'] ?? 'Cooking timer'}',
+            'extra_offer_seconds': body['extra_offer_seconds'] ?? 0,
             'deadline_ms':
                 body['deadline_ms'] ??
                 old?['deadline_ms'] ??
@@ -1311,6 +1312,26 @@ class LocalData extends ChangeNotifier {
                 'image_base64': body['image_base64'],
               };
             }
+            if (path.startsWith('/me/cooking-sessions/') &&
+                reply['session'] is Map) {
+              final snapshot = _server['/me/cooking-sessions'] as Map?;
+              if (snapshot != null) {
+                final session = _copy(reply['session'] as Map);
+                final sessions = List<dynamic>.from(
+                  snapshot['sessions'] as List? ?? [],
+                );
+                final current = sessions
+                    .where((s) => s['id'] == session['id'])
+                    .firstOrNull;
+                if (current == null ||
+                    (session['revision'] as num? ?? 0) >=
+                        (current['revision'] as num? ?? 0)) {
+                  sessions.removeWhere((s) => s['id'] == session['id']);
+                  if (session['ended_at'] == null) sessions.add(session);
+                  snapshot['sessions'] = sessions;
+                }
+              }
+            }
             final position = _pending.indexOf(entry);
             _pending.remove(entry);
             try {
@@ -1321,7 +1342,7 @@ class LocalData extends ChangeNotifier {
               rethrow;
             }
 
-            onAcknowledged?.call(entry);
+            onAcknowledged?.call({...entry, 'response': reply});
             if (entry['local_id'] != null ||
                 entry['local_photo'] != null ||
                 path == '/me/cooking-sessions') {

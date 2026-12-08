@@ -152,8 +152,7 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
   void _acknowledged(Map<String, dynamic> entry) {
     if (_disposed ||
         !(entry['path'] as String).startsWith('/me/cooking-sessions') ||
-        !NativeTimers.supported ||
-        _testRequest != null) {
+        !NativeTimers.supported) {
       return;
     }
     unawaited(
@@ -161,7 +160,9 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
           .invokeMethod<void>('acknowledgeAction', {
             'account_uid': _uid,
             'operation_id': entry['id'],
+            'timers': (entry['response'] as Map?)?['session']?['timers'],
           })
+          .then((_) => _applyNative(const {}, _generation))
           .catchError((Object error) => _failed(error)),
     );
   }
@@ -182,7 +183,7 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
     } on StateError {
       return;
     }
-    unawaited(reconcileStartAlarms().catchError(_failed));
+    unawaited(_applyNative(const {}, _generation).catchError(_failed));
     notifyListeners();
   }
 
@@ -221,6 +222,7 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
     _started = true;
     if (_testRequest != null) {
       NativeTimers.onLocalChange = timerChanged;
+      NativeTimers.onNativeAction = _nativeActionChanged;
       if (installation.isEmpty) installation = randomId();
       WidgetsBinding.instance.addObserver(this);
       _auth = _accountChanges?.listen((uid) => unawaited(_account(uid)));
@@ -243,12 +245,12 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
         _serverOffset = milliseconds - DateTime.now().millisecondsSinceEpoch;
     _api.onSocketReady = () => unawaited(_flush().catchError(_failed));
     NativeTimers.onLocalChange = timerChanged;
+    NativeTimers.onNativeAction = _nativeActionChanged;
     if (NativeTimers.supported) {
       NativeTimers.channel.setMethodCallHandler((call) async {
         if (call.method == 'changed') {
-          await _readNativeActions();
+          await _nativeActionChanged();
           await NativeTimers.restore();
-          unawaited(_flush().catchError(_failed));
         }
         if (call.method == 'tokenChanged') await _register();
       });
@@ -482,7 +484,23 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(_applyNative(data, generation).catchError(_failed));
   }
 
-  Future<void> _applyNative(Map<String, dynamic> data, int generation) async {
+  Future<void> _reconcileTail = Future.value();
+  int _nativeSequence = 0;
+  Future<void> _applyNative(Map<String, dynamic> data, int generation) {
+    final sequence = ++_nativeSequence;
+    final run = _reconcileTail.catchError((Object _) {}).then((_) async {
+      if (sequence != _nativeSequence || generation != _generation) return;
+      await _reconcileNative(data, generation, sequence);
+    });
+    _reconcileTail = run;
+    return run;
+  }
+
+  Future<void> _reconcileNative(
+    Map<String, dynamic> data,
+    int generation,
+    int sequence,
+  ) async {
     await _configure();
     if (generation != _generation ||
         !NativeTimers.supported ||
@@ -497,7 +515,14 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
         continue;
       }
       for (final t in s['timers'] as List? ?? []) {
-        if (generation != _generation) return;
+        if (generation != _generation || sequence != _nativeSequence) return;
+        if ((_local?.pendingChanges ?? []).any(
+          (entry) =>
+              entry['path'] == '/me/cooking-sessions/${s['id']}/timer' &&
+              (entry['body'] as Map?)?['action_id'] == t['action_id'],
+        )) {
+          continue;
+        }
         try {
           await NativeTimers.channel.invokeMethod<void>('applyRemote', {
             ...Map<String, dynamic>.from(t as Map),
@@ -505,7 +530,7 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
             'target_device': installation,
           });
         } catch (_) {
-          error = 'Could not update a cooking alarm. Check alarm permissions.';
+          error = 'Could not update a cooking timer. Please try again.';
         }
       }
     }
@@ -530,8 +555,24 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _readNativeActions() async {
-    if (!NativeTimers.supported || _testRequest != null || _uid == null) return;
+  Future<void> _actionTail = Future.value();
+  Future<void> _nativeActionChanged() async {
+    await _readNativeActions();
+    unawaited(_flush().catchError(_failed));
+  }
+
+  Future<void> _readNativeActions() {
+    final run = _actionTail
+        .catchError((Object _) {})
+        .then((_) => _importPendingNativeActions());
+    _actionTail = run;
+    return run;
+  }
+
+  Future<void> _importPendingNativeActions() async {
+    if (!NativeTimers.supported || (_testRequest == null && _uid == null)) {
+      return;
+    }
     final generation = _generation;
     final rows =
         await NativeTimers.channel.invokeListMethod<dynamic>(
@@ -828,7 +869,7 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
     if (_foreground) {
       offered.clear();
       if (_uid != null) unawaited(_register().catchError(_failed));
-      unawaited(_readNativeActions().then((_) => _flush()).catchError(_failed));
+      unawaited(refresh().catchError(_failed));
       if (visible != null) {
         unawaited(presence(visible, true).catchError(_failed));
       }
@@ -841,6 +882,12 @@ class CookingSessions extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (NativeTimers.onNativeAction == _nativeActionChanged) {
+      NativeTimers.onNativeAction = null;
+    }
+    if (NativeTimers.onLocalChange == timerChanged) {
+      NativeTimers.onLocalChange = null;
+    }
     _disposed = true;
     _generation++;
     _presence?.cancel();

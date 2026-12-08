@@ -2,6 +2,13 @@
 
 Release dates and changes are reconstructed from annotated Git tags, commit history, and project release records. Versions before 1.0 are demonstration releases; 1.0 marks the first usable release. Android retains the existing signing identity; iOS delivery and signing are recorded for each release.
 
+## 2.13.0 — 2026-12-08
+
+- Add preset extra time repeatedly while a cooking timer is running.
+- Silence a sounding alarm, then choose when to start its extra time as a separate timer, with quiet lock-screen controls.
+- Repair timer reconciliation after reconnecting and improve native background action delivery.
+
+
 ## 2.12.1 — 2026-12-08
 
 Build 83; tag `v2.12.1`. Android Google Drive and signed iOS TestFlight delivery verified.

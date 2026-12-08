@@ -8,6 +8,7 @@ import 'native_timers.dart';
 import 'recipe_time.dart';
 
 String timerCountdown(Map<String, dynamic> timer, DateTime now) {
+  if (NativeTimers.isOffer(timer)) return 'Extra timer ready';
   final deadline = DateTime.fromMillisecondsSinceEpoch(
     (timer['deadline'] as num).toInt(),
   );
@@ -72,9 +73,12 @@ class _ActiveTimerHostState extends State<ActiveTimerHost>
 
   void _changed() {
     if (!mounted) return;
-    if (_foreground && NativeTimers.active.value.isNotEmpty) {
+    if (_foreground &&
+        NativeTimers.active.value.any(
+          (row) => !NativeTimers.isOffer(row) && !NativeTimers.isSounding(row),
+        )) {
       _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) setState(() {});
+        if (mounted) _changed();
       });
     } else {
       _ticker?.cancel();
@@ -94,7 +98,14 @@ class _ActiveTimerHostState extends State<ActiveTimerHost>
     if (_adding || childMode.value) return;
     setState(() => _adding = true);
     try {
-      await NativeTimers.extend(key);
+      final row = NativeTimers.active.value
+          .where((r) => r['key'] == key)
+          .firstOrNull;
+      if (row != null && NativeTimers.isSounding(row)) {
+        await NativeTimers.silence(key);
+      } else {
+        await NativeTimers.extend(key);
+      }
     } catch (_) {
       final context = widget.navigatorKey.currentContext;
       if (context != null && context.mounted) {
@@ -152,12 +163,21 @@ class _ActiveTimerHostState extends State<ActiveTimerHost>
               subtitle: Text(
                 cookingTimerStatus(context, timers.first, DateTime.now()),
               ),
-              trailing: extension > 0
+              trailing:
+                  (extension > 0 ||
+                      (NativeTimers.isSounding(timers.first) &&
+                          !isCookingStartAlarm(timers.first)))
                   ? TextButton(
                       onPressed: _adding
                           ? null
                           : () => _extend(timers.first['key'] as String),
-                      child: Text('Add ${formatRecipeTime(extension)}'),
+                      child: Text(
+                        NativeTimers.isSounding(timers.first)
+                            ? 'Silence'
+                            : NativeTimers.isOffer(timers.first)
+                            ? 'Start ${formatRecipeTime(extension)} timer'
+                            : 'Add ${formatRecipeTime(extension)}',
+                      ),
                     )
                   : const Icon(Icons.expand_more),
               onTap: () => showModalBottomSheet<void>(
@@ -204,9 +224,12 @@ class _RunningTimersSheetState extends State<RunningTimersSheet>
   }
 
   void _changed() {
-    if (_foreground && NativeTimers.active.value.isNotEmpty) {
+    if (_foreground &&
+        NativeTimers.active.value.any(
+          (row) => !NativeTimers.isOffer(row) && !NativeTimers.isSounding(row),
+        )) {
       _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) setState(() {});
+        if (mounted) _changed();
       });
     } else {
       _ticker?.cancel();
@@ -239,8 +262,17 @@ class _RunningTimersSheetState extends State<RunningTimersSheet>
       if (extend) {
         await NativeTimers.extend(key);
       } else {
-        await NativeTimers.cancel(key);
-        if (mounted) Navigator.of(context).pop();
+        final row = NativeTimers.active.value
+            .where((r) => r['key'] == key)
+            .firstOrNull;
+        if (row != null &&
+            NativeTimers.isSounding(row) &&
+            !isCookingStartAlarm(row)) {
+          await NativeTimers.silence(key);
+        } else {
+          await NativeTimers.cancel(key);
+          if (mounted) Navigator.of(context).pop();
+        }
       }
     } catch (_) {
       if (mounted) {
@@ -305,14 +337,21 @@ class _RunningTimersSheetState extends State<RunningTimersSheet>
                                     ? null
                                     : () => _stop(key, extend: true),
                                 child: Text(
-                                  'Add ${formatRecipeTime(extension)}',
+                                  NativeTimers.isOffer(row)
+                                      ? 'Start ${formatRecipeTime(extension)} timer'
+                                      : 'Add ${formatRecipeTime(extension)}',
                                 ),
                               ),
                             TextButton(
                               onPressed: readOnly || _busy.contains(key)
                                   ? null
                                   : () => _stop(key),
-                              child: const Text('Stop'),
+                              child: Text(
+                                NativeTimers.isSounding(row) &&
+                                        !isCookingStartAlarm(row)
+                                    ? 'Silence'
+                                    : 'Cancel',
+                              ),
                             ),
                           ],
                         ),

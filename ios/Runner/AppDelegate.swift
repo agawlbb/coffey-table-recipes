@@ -20,6 +20,7 @@ import AppIntents
     }
     else if notification.request.content.userInfo["kind"] as? String == "cooking_invitation" { completionHandler(NotificationPreferences.enabled("invitations") ? [.banner, .sound] : []) }
     else if notification.request.content.userInfo["pendingSave"] as? Bool == true { completionHandler(NotificationPreferences.enabled("pendingSaves") ? [.banner, .sound] : []) }
+    else if notification.request.content.userInfo["extraTimerOffer"] as? Bool == true { completionHandler(NotificationPreferences.enabled("timers") ? [.list] : []) }
     else if notification.request.content.userInfo["recipeTimer"] as? Bool == true { completionHandler(NotificationPreferences.enabled("timers") ? [.banner, .sound] : []) }
     else { super.userNotificationCenter(center, willPresent: notification, withCompletionHandler: completionHandler) }
   }
@@ -33,7 +34,7 @@ import AppIntents
   }
 
   override func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-    if response.actionIdentifier == "timer_stop" || response.actionIdentifier == "timer_extend" {
+    if ["timer_stop", "timer_extend", "timer_silence", "timer_extra", "timer_cancel"].contains(response.actionIdentifier) {
       Task { @MainActor in _ = await RecipeTimers.handleNotification(response); completionHandler() }
     } else {
     if response.notification.request.content.userInfo["kind"] as? String == "recipe_timer" {

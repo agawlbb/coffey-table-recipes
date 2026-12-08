@@ -142,7 +142,22 @@ enum RecipeTimers {
                         }
                         result(nil)
                     case "pendingActions": result(pendingActions)
-                    case "acknowledgeAction": acknowledgeAction(args["account_uid"] as? String ?? "", args["operation_id"] as? String ?? ""); result(nil)
+                    case "acknowledgeAction":
+                        try await serializedSync {
+                            guard args["account_uid"] as? String == defaults.string(forKey: "timerSyncUid") else { return }
+                            if let timers = args["timers"] as? [[String: Any]] {
+                                var versions = defaults.dictionary(forKey: "timerSyncRevisions") ?? [:]
+                                for timer in timers {
+                                    if let id = timer["timer_id"] as? String, let version = timer["revision"] as? NSNumber {
+                                        let old = (versions[id] as? NSNumber)?.int64Value ?? 0
+                                        if version.int64Value > old { versions[id] = version }
+                                    }
+                                }
+                                defaults.set(versions, forKey: "timerSyncRevisions")
+                            }
+                            acknowledgeAction(args["account_uid"] as? String ?? "", args["operation_id"] as? String ?? "")
+                        }
+                        result(nil)
                     case "syncActions": Task { await syncActions() }; result(nil)
                     case "syncRevision":
                         result((defaults.dictionary(forKey: "timerSyncRevisions")?[args["timer_id"] as? String ?? ""] as? NSNumber)?.int64Value ?? 0)
@@ -179,15 +194,11 @@ enum RecipeTimers {
                     case "stopPreview":
                         stopPreview(); result(nil)
                     case "list":
-                        var saved = rows
-                        if #available(iOS 26.0, *) {
-                            let ids = Set(try AlarmManager.shared.alarms.map { $0.id.uuidString })
-                            for (key, row) in saved where row["mode"] as? String == "alarmkit" && !ids.contains(row["id"] as? String ?? "") && ((row["extension_seconds"] as? NSNumber)?.intValue ?? 0) <= 0 && row["native_actions"] as? Bool != true {
-                                saved.removeValue(forKey: key); await endActivity(key)
-                            }
-                            rows = saved
-                        }
-                        result(saved.map { ["key": $0.key, "deadline": $0.value["deadline"] ?? 0, "title": $0.value["title"] ?? "Cooking timer", "extension_seconds": $0.value["extension_seconds"] ?? 0] })
+                        let saved = rows
+                        result(saved.map { ["key": $0.key, "deadline": $0.value["deadline"] ?? 0, "title": $0.value["title"] ?? "Cooking timer", "extension_seconds": $0.value["extension_seconds"] ?? 0, "extra_offer_seconds": $0.value["extra_offer_seconds"] ?? 0, "cancelled": $0.value["cancelled"] ?? false] })
+                    case "timerAction":
+                        guard let key = args["key"] as? String, let action = args["action"] as? String else { throw failure("Missing timer action.") }
+                        try await serializedSync { try await timerAction(key, action) }; result(nil)
                     case "cancel":
                         guard let key = args["key"] as? String else { throw failure("Missing timer.") }
                         try await serializedSync { try await cancel(key) }; result(nil)
@@ -212,11 +223,10 @@ enum RecipeTimers {
         if !NotificationPreferences.enabled("timers") { mode = "muted" }
         else if #available(iOS 26.0, *) {
             guard try await AlarmManager.shared.requestAuthorization() == .authorized else { throw failure("Allow alarms in Settings to start a cooking timer.") }
-            let stop = AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.circle")
-            let add = extensionSeconds > 0 ? AlarmButton(text: LocalizedStringResource(stringLiteral: extensionLabel(extensionSeconds)), textColor: .white, systemImageName: "timer") : nil
-            let presentation = AlarmPresentation(alert: .init(title: LocalizedStringResource(stringLiteral: title), stopButton: stop, secondaryButton: add, secondaryButtonBehavior: extensionSeconds > 0 ? .custom : nil))
+            let stop = AlarmButton(text: key.hasPrefix("plan-start:") ? "Cancel" : "Silence", textColor: .white, systemImageName: "stop.circle")
+            let presentation = AlarmPresentation(alert: .init(title: LocalizedStringResource(stringLiteral: title), stopButton: stop, secondaryButton: nil, secondaryButtonBehavior: nil))
             let attributes = AlarmAttributes(presentation: presentation, metadata: RecipeAlarmMetadata(), tintColor: Color.green)
-            let configuration = AlarmManager.AlarmConfiguration.alarm(schedule: .fixed(date), attributes: attributes, stopIntent: RecipeTimerActionIntent(key: key, alarmID: id.uuidString, extend: false), secondaryIntent: extensionSeconds > 0 ? RecipeTimerActionIntent(key: key, alarmID: id.uuidString, extend: true) : nil, sound: .named(tone.isEmpty ? "default.wav" : tone))
+            let configuration = AlarmManager.AlarmConfiguration.alarm(schedule: .fixed(date), attributes: attributes, stopIntent: RecipeTimerActionIntent(key: key, alarmID: id.uuidString, action: key.hasPrefix("plan-start:") ? "cancel" : "silence"), sound: .named(tone.isEmpty ? "default.wav" : tone))
             _ = try await AlarmManager.shared.schedule(id: id, configuration: configuration)
             mode = "alarmkit"
         } else {
@@ -226,8 +236,7 @@ enum RecipeTimers {
             guard pending.count < 60 else { throw failure("Too many pending timers. Cancel a timer first.") }
             let content = UNMutableNotificationContent()
             content.title = title; content.body = "Time is up"; content.userInfo = ["recipeTimer": true]
-            var actions = [UNNotificationAction(identifier: "timer_stop", title: "Stop", options: [])]
-            if extensionSeconds > 0 { actions.append(UNNotificationAction(identifier: "timer_extend", title: extensionLabel(extensionSeconds), options: [])) }
+            let actions = [UNNotificationAction(identifier: "timer_silence", title: key.hasPrefix("plan-start:") ? "Cancel" : "Silence", options: [])]
             let category = UNNotificationCategory(identifier: "cooking-timer-\(extensionSeconds)", actions: actions, intentIdentifiers: [], options: [])
             var categories = await center.notificationCategories(); categories.insert(category); center.setNotificationCategories(categories)
             content.categoryIdentifier = category.identifier
@@ -347,14 +356,28 @@ extension RecipeTimers {
         guard parts.count > 1, (defaults.stringArray(forKey: "cookingSessions") ?? []).contains(parts[1]) else { return }
         var versions = defaults.dictionary(forKey: "timerSyncRevisions") ?? [:]
         let current = (versions[id] as? NSNumber)?.int64Value ?? 0
-        guard version > current else { return }
+        guard version >= current else { return }
+        if pendingActions.contains(where: {
+            ($0["sent"] as? Bool) != true && $0["session_id"] as? String == parts[1] &&
+            ($0["body"] as? [String: Any])?["action_id"] as? String == parts.last
+        }) { return }
         let startAlarm = id.hasSuffix(":__plan_start")
         let key = startAlarm ? "plan-start:\(uid):\(parts[1])" : "remote:" + id
         if startAlarm && rows[key] == nil { return }
         let cancelled = ["1", "true"].contains(String(describing: data["cancelled"] ?? ""))
         let extensionSeconds = Int(String(describing: data["extension_seconds"] ?? "0")) ?? 0
-        if cancelled || (deadline <= Date().timeIntervalSince1970 * 1000 && extensionSeconds <= 0) {
-            try await cancel(key)
+        let offer = Int(String(describing: data["extra_offer_seconds"] ?? "0")) ?? 0
+        if cancelled {
+            let old = rows[key]
+            if offer > 0 {
+                if version > current || old?["cancelled"] as? Bool != true || (old?["extra_offer_seconds"] as? NSNumber)?.intValue != offer {
+                    try await cancel(key)
+                    var saved = rows
+                    saved[key] = ["id": UUID().uuidString, "deadline": deadline, "title": data["title"] as? String ?? "Cooking timer", "cancelled": true, "extension_seconds": 0, "extra_offer_seconds": offer]
+                    rows = saved
+                    try await showExtraOffer(key)
+                }
+            } else { try await cancel(key) }
         } else {
             if NotificationPreferences.enabled("timers") {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
@@ -365,7 +388,13 @@ extension RecipeTimers {
             }
             let title = data["title"] as? String ?? "Cooking timer"
             let old = rows[key]
-            if (old?["deadline"] as? NSNumber)?.doubleValue != deadline || old?["title"] as? String != title || ((old?["extension_seconds"] as? NSNumber)?.intValue ?? 0) != extensionSeconds {
+            var alarmExists = false
+            if #available(iOS 26.0, *), old?["mode"] as? String == "alarmkit" {
+                alarmExists = try AlarmManager.shared.alarms.contains { $0.id.uuidString == old?["id"] as? String }
+            } else if let identifier = old?["id"] as? String {
+                alarmExists = await UNUserNotificationCenter.current().pendingNotificationRequests().contains { $0.identifier == identifier }
+            }
+            if (deadline > Date().timeIntervalSince1970 * 1000 && !alarmExists) || (old?["deadline"] as? NSNumber)?.doubleValue != deadline || old?["title"] as? String != title || ((old?["extension_seconds"] as? NSNumber)?.intValue ?? 0) != extensionSeconds {
                 if deadline > Date().timeIntervalSince1970 * 1000 {
                     try await schedule(key, deadline, title, extensionSeconds)
                 } else {
@@ -376,7 +405,9 @@ extension RecipeTimers {
                 }
             }
         }
-        versions[id] = NSNumber(value: version)
+        versions = defaults.dictionary(forKey: "timerSyncRevisions") ?? [:]
+        let latest = (versions[id] as? NSNumber)?.int64Value ?? 0
+        versions[id] = NSNumber(value: max(latest, version))
         defaults.set(versions, forKey: "timerSyncRevisions")
         syncChannel?.invokeMethod("changed", arguments: nil)
     }
@@ -386,7 +417,7 @@ extension RecipeTimers {
         for (key, value) in userInfo { if let key = key as? String { data[key] = value } }
         Task { @MainActor in
             do { try await serializedSync { try await applyRemote(data) }; completion(true) }
-            catch { completion(false) } // Keep revision unchanged so opening the app retries.
+            catch { NSLog("CTR incoming timer update failed"); completion(false) } // Keep revision unchanged so opening the app retries.
         }
     }
 }
@@ -397,11 +428,13 @@ struct RecipeTimerActionIntent: LiveActivityIntent {
     static var openAppWhenRun = false
     @Parameter(title: "Timer") var key: String
     @Parameter(title: "Alarm") var alarmID: String
+    @Parameter(title: "Action") var action: String?
+    // Retain decoding of actions attached to alarms scheduled before this update.
     @Parameter(title: "Add remaining time") var extend: Bool
-    init() { key = ""; alarmID = ""; extend = false }
-    init(key: String, alarmID: String, extend: Bool) { self.key = key; self.alarmID = alarmID; self.extend = extend }
+    init() { key = ""; alarmID = ""; action = nil; extend = false }
+    init(key: String, alarmID: String, action: String) { self.key = key; self.alarmID = alarmID; self.action = action; extend = false }
     func perform() async throws -> some IntentResult {
-        try await RecipeTimers.serializedSync { try await RecipeTimers.notificationAction(key, alarmID, extend) }
+        try await RecipeTimers.serializedSync { try await RecipeTimers.timerAction(key, action ?? (extend ? "extend" : "silence"), alarmID: alarmID) }
         await RecipeTimers.syncActions()
         return .result()
     }
@@ -424,43 +457,83 @@ extension RecipeTimers {
         if seconds % 60 > 0 { parts.append("\(seconds % 60) sec") }
         return "Add " + parts.joined(separator: " ")
     }
-    static func notificationAction(_ key: String, _ alarmID: String, _ extend: Bool) async throws {
-        guard let row = rows[key], row["id"] as? String == alarmID else { return }
+    static func showExtraOffer(_ key: String) async throws {
+        guard NotificationPreferences.enabled("timers"), let row = rows[key],
+              let identifier = row["id"] as? String else { return }
+        let extra = (row["extra_offer_seconds"] as? NSNumber)?.intValue ?? 0
+        guard extra > 0 else { return }
+        let center = UNUserNotificationCenter.current()
+        let category = UNNotificationCategory(identifier: "cooking-extra-\(extra)", actions: [
+            UNNotificationAction(identifier: "timer_extra", title: extensionLabel(extra).replacingOccurrences(of: "Add ", with: "Start ") + " timer", options: []),
+            UNNotificationAction(identifier: "timer_cancel", title: "Cancel", options: [])
+        ], intentIdentifiers: [], options: [])
+        var categories = await center.notificationCategories(); categories.insert(category); center.setNotificationCategories(categories)
+        let content = UNMutableNotificationContent()
+        content.title = row["title"] as? String ?? "Cooking timer"
+        content.body = "Extra timer ready"
+        content.categoryIdentifier = category.identifier
+        content.userInfo = ["recipeTimer": true, "extraTimerOffer": true]
+        // No sound: the user has just silenced this alarm.
+        try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+    }
+
+    static func timerAction(_ key: String, _ action: String, alarmID: String? = nil) async throws {
+        guard let row = rows[key] else { return }
+        if let alarmID, row["id"] as? String != alarmID { return }
+        guard ["extend", "start_extra", "silence", "cancel"].contains(action) else { throw failure("Invalid timer action.") }
         let now = Date().timeIntervalSince1970 * 1000
         let oldDeadline = (row["deadline"] as? NSNumber)?.doubleValue ?? 0
-        let extra = (row["extension_seconds"] as? NSNumber)?.intValue ?? 0
-        guard !extend || (oldDeadline <= now && extra > 0) else { return }
-        let deadline = extend ? now + Double(extra) * 1000 : oldDeadline
-        if extend { try await schedule(key, deadline, row["title"] as? String ?? "Cooking timer", 0) }
-        else { try await cancel(key) }
-        if key.hasPrefix("remote:session:") {
-            let parts = key.components(separatedBy: ":")
-            let uid = defaults.string(forKey: "timerSyncUid") ?? ""
-            if parts.count == 4 && !uid.isEmpty {
-                let id = String(key.dropFirst(7))
-                var revision = (defaults.dictionary(forKey: "timerSyncRevisions")?[id] as? NSNumber)?.int64Value ?? 0
-                for action in pendingActions where action["session_id"] as? String == parts[2] {
-                    if let body = action["body"] as? [String: Any], body["action_id"] as? String == parts[3] {
-                        revision = max(revision, ((body["revision"] as? NSNumber)?.int64Value ?? 0) + 1)
-                    }
+        let offer = (row["extra_offer_seconds"] as? NSNumber)?.intValue ?? 0
+        let extra = action == "start_extra" ? offer : ((row["extension_seconds"] as? NSNumber)?.intValue ?? 0)
+        let starting = action == "extend" || action == "start_extra"
+        guard !starting || extra > 0 else { throw failure("The extra time is no longer available.") }
+        guard action != "extend" || (oldDeadline > now && row["cancelled"] as? Bool != true) else { throw failure("Silence the alarm before starting an extra timer.") }
+        guard action != "silence" || oldDeadline <= now else { throw failure("This timer has not sounded yet.") }
+        let deadline = starting ? (action == "extend" ? oldDeadline : now) + Double(extra) * 1000 : oldDeadline
+        let remainingOffer = action == "silence" ? max(extra, offer) : 0
+        let uid = defaults.string(forKey: "timerSyncUid") ?? ""
+        let operation = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let parts = key.components(separatedBy: ":")
+        if key.hasPrefix("remote:session:"), parts.count == 4, !uid.isEmpty {
+            var body: [String: Any] = ["action_id": parts[3], "cancelled": !starting,
+                "extension_seconds": starting ? extra : 0, "extra_offer_seconds": remainingOffer,
+                "deadline_ms": Int64(deadline + defaults.double(forKey: "cookingClockOffset"))]
+            if action != "cancel" { body[action == "extend" ? "extend" : action] = true }
+            // Persist before touching the alarm. A process interruption cannot
+            // silently lose the corresponding shared action.
+            pendingActions.append(["account_uid": uid, "installation_id": defaults.string(forKey: "timerSyncInstallation") ?? "",
+                "session_id": parts[2], "operation_id": operation, "body": body])
+        }
+        do {
+            if starting { try await schedule(key, deadline, row["title"] as? String ?? "Cooking timer", extra) }
+            else {
+                try await cancel(key)
+                if remainingOffer > 0 {
+                    var saved = rows
+                    saved[key] = ["id": UUID().uuidString, "deadline": oldDeadline, "title": row["title"] as? String ?? "Cooking timer",
+                                  "cancelled": true, "extension_seconds": 0, "extra_offer_seconds": remainingOffer]
+                    rows = saved
+                    // A notification failure must not undo successful Silence.
+                    do { try await showExtraOffer(key) } catch { NSLog("CTR extra timer notification failed") }
                 }
-                var body: [String: Any] = ["action_id": parts[3], "cancelled": !extend, "extension_seconds": 0,
-                    "deadline_ms": Int64(deadline + defaults.double(forKey: "cookingClockOffset")), "revision": revision, "expected_deadline_ms": Int64(oldDeadline + defaults.double(forKey: "cookingClockOffset"))]
-                if extend { body["extend"] = true }
-                pendingActions.append(["account_uid": uid, "installation_id": defaults.string(forKey: "timerSyncInstallation") ?? "",
-                    "session_id": parts[2], "operation_id": UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased(), "body": body])
             }
+        } catch {
+            acknowledgeAction(uid, operation)
+            throw error
         }
         syncChannel?.invokeMethod("changed", arguments: nil)
     }
+
     static func handleNotification(_ response: UNNotificationResponse) async -> Bool {
-        guard response.actionIdentifier == "timer_stop" || response.actionIdentifier == "timer_extend" else { return false }
+        let actions = ["timer_stop": "silence", "timer_silence": "silence", "timer_extend": "extend", "timer_extra": "start_extra", "timer_cancel": "cancel"]
+        guard var action = actions[response.actionIdentifier] else { return false }
         let alarmID = response.notification.request.identifier
         guard let key = rows.first(where: { $0.value["id"] as? String == alarmID })?.key else { return true }
+        if key.hasPrefix("plan-start:") { action = "cancel" }
         do {
-            try await serializedSync { try await notificationAction(key, alarmID, response.actionIdentifier == "timer_extend") }
+            try await serializedSync { try await timerAction(key, action, alarmID: alarmID) }
             await syncActions()
-        } catch { /* Keep the unused extension available when scheduling fails. */ }
+        } catch { NSLog("CTR native timer action failed") }
         return true
     }
     static func syncActions() async {
@@ -471,53 +544,33 @@ extension RecipeTimers {
         guard !sendingActions else { return }
         sendingActions = true
         defer { sendingActions = false }
-        // An intent can launch the process before Flutter finishes Firebase setup.
-        for _ in 0..<10 {
-            if FirebaseApp.app() != nil { break }
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        guard FirebaseApp.app() != nil, let user = Auth.auth().currentUser else { return }
+        let connection: SiriConnection
+        do { connection = try await SiriConnection.open() }
+        catch { NSLog("CTR timer authentication unavailable"); return }
+        defer { connection.close() }
+        let user = connection.user
+        do { _ = try await connection.authenticate(scope: "cooking") }
+        catch { NSLog("CTR timer connection failed"); return }
         while let action = pendingActions.first(where: { ($0["sent"] as? Bool) != true }) {
             guard action["account_uid"] as? String == user.uid, Auth.auth().currentUser?.uid == user.uid else { return }
             do {
-                let token: String = try await withCheckedThrowingContinuation { continuation in
-                    user.getIDTokenForcingRefresh(false) { token, error in
-                        if let token { continuation.resume(returning: token) }
-                        else { continuation.resume(throwing: error ?? failure("Sign in again.")) }
-                    }
-                }
-                guard Auth.auth().currentUser?.uid == user.uid else { return }
-                let configuration = URLSessionConfiguration.ephemeral
-                configuration.timeoutIntervalForRequest = 8
-                configuration.timeoutIntervalForResource = 8
-                let session = URLSession(configuration: configuration)
-                let socket = session.webSocketTask(with: URL(string: "wss://coffeybean.com/ctr/shopping")!)
-                socket.resume()
-                defer { socket.cancel(with: .normalClosure, reason: nil); session.invalidateAndCancel() }
-                func send(_ value: [String: Any]) async throws {
-                    try await socket.send(.data(JSONSerialization.data(withJSONObject: value)))
-                }
-                func receive() async throws -> [String: Any] {
-                    let message = try await socket.receive()
-                    let data: Data
-                    switch message { case .data(let value): data = value; case .string(let value): data = Data(value.utf8); @unknown default: throw failure("Connection interrupted.") }
-                    return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-                }
-                try await send(["v": 1, "type": "auth", "scope": "cooking", "household_id": NSNull(), "token": token])
-                let ready = try await receive()
-                guard ready["type"] as? String == "ready" else { return }
                 var body = action["body"] as? [String: Any] ?? [:]
                 body["installation_id"] = action["installation_id"]
                 body["operation_id"] = action["operation_id"]
-                try await send(["v": 1, "type": "request", "id": action["operation_id"] ?? "", "path": "/me/cooking-sessions/\(action["session_id"] as? String ?? "")/timer", "body": body])
-                var response = try await receive()
-                while response["type"] as? String == "snapshot" { response = try await receive() }
+                let requestID = action["operation_id"] as? String ?? ""
+                try await connection.send(["v": 1, "type": "request", "id": requestID, "path": "/me/cooking-sessions/\(action["session_id"] as? String ?? "")/timer", "body": body])
+                var response = try await connection.receive(allowError: true)
+                while ["snapshot", "progress", "pong"].contains(response["type"] as? String ?? "") { response = try await connection.receive(allowError: true) }
+                guard response["id"] as? String == requestID else { throw failure("Unmatched timer response.") }
                 guard Auth.auth().currentUser?.uid == user.uid else { return }
                 if response["type"] as? String == "response" {
                     if let data = response["data"] as? [String: Any], let snapshot = data["session"] as? [String: Any], let timers = snapshot["timers"] as? [[String: Any]] {
                         for timer in timers where timer["action_id"] as? String == body["action_id"] as? String {
                             if let id = timer["timer_id"] as? String, let revision = timer["revision"] {
-                                var versions = defaults.dictionary(forKey: "timerSyncRevisions") ?? [:]; versions[id] = revision; defaults.set(versions, forKey: "timerSyncRevisions")
+                                var versions = defaults.dictionary(forKey: "timerSyncRevisions") ?? [:]
+                                let old = (versions[id] as? NSNumber)?.int64Value ?? 0
+                                if let next = revision as? NSNumber, next.int64Value > old { versions[id] = next }
+                                defaults.set(versions, forKey: "timerSyncRevisions")
                             }
                         }
                     }
@@ -526,11 +579,15 @@ extension RecipeTimers {
                         if row["operation_id"] as? String == action["operation_id"] as? String { copy["sent"] = true }
                         return copy
                     }
-                } else if [404, 409, 422].contains(response["status"] as? Int ?? 0) {
-                    acknowledgeAction(user.uid, action["operation_id"] as? String ?? "")
+                } else if ["session_missing", "session_ended"].contains((response["error"] as? [String: Any])?["code"] as? String ?? "") {
+                    let sessionID = action["session_id"] as? String ?? ""
+                    try await serializedSync {
+                        for key in rows.keys where key.hasPrefix("remote:session:\(sessionID):") { try await cancel(key) }
+                        pendingActions = pendingActions.filter { $0["session_id"] as? String != sessionID }
+                    }
                 } else { return }
                 syncChannel?.invokeMethod("changed", arguments: nil)
-            } catch { return } // Retain exact operation IDs for native or foreground retry.
+            } catch { NSLog("CTR timer delivery failed"); return } // Retain exact operation IDs for native or foreground retry.
         }
     }
 }

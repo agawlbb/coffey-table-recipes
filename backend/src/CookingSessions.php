@@ -18,7 +18,7 @@ final class CookingSessions
     public function __construct(private PDO|Closure $pdo, private $push = null, private ?string $directory = null, private $clock = null, private bool $deferPush=false) {}
     public static function flushPushes(): void {
         $pending=self::$pending; self::$pending=[];
-        foreach($pending as $send) { try { $send(); } catch(Throwable $e) { /* Reconnect reconciles missed background delivery. */ } }
+        foreach($pending as $send) { try { $send(); } catch(Throwable $e) { error_log('Cooking timer push failed: '.get_class($e)); } }
     }
     private function database(): PDO {
         if ($this->pdo instanceof Closure) $this->pdo=($this->pdo)();
@@ -105,7 +105,7 @@ final class CookingSessions
     }
     private function end(array &$s,int $now): void {
         $s['ended_at']=$now; ++$s['revision'];
-        foreach ($s['timers'] as &$timer) { $timer['cancelled']=true; $timer['extension_seconds']=0; ++$timer['revision']; }
+        foreach ($s['timers'] as &$timer) { $timer['cancelled']=true; $timer['extension_seconds']=0; $timer['extra_offer_seconds']=0; ++$timer['revision']; }
         unset($timer);
     }
     private function id(mixed $id): string { return TimerSyncService::identifier($id); }
@@ -172,13 +172,20 @@ final class CookingSessions
                     $extension=$body['extension_seconds']??0; $extend=$body['extend']??false;
                     if(!is_bool($extend) || !is_int($extension) || $extension<0 || $extension>604800 || ($extend && $cancel)) throw new HttpError(422,'invalid_timer','Invalid timer extension.');
                     if (!is_bool($cancel) || (!$cancel && (!is_int($deadline) || ($deadline<=$now && ($extension<=0 || $extend || $deadline<$now-7*86400000)) || $deadline>$now+7*86400000))) throw new HttpError(422,'invalid_timer','Choose a timer between now and seven days from now.');
-                    if($extend) {
-                        if(!$old || $old['cancelled'] || ($old['extension_seconds']??0)<=0 || $old['deadline_ms']>$now || $deadline>$now+$old['extension_seconds']*1000) throw new HttpError(409,'timer_extension_unavailable','The remaining time is no longer available.');
-                        $extension=0;
+                    $silence=($body['silence']??false)===true;
+                    $offer=0;
+                    if ($silence) {
+                        $cancel=true;
+                        $offer=$body['extra_offer_seconds']??($old['cancelled']??false ? ($old['extra_offer_seconds']??0) : ($old['extension_seconds']??0));
+                        if (!is_int($offer) || $offer<0 || $offer>604800) throw new HttpError(422,'invalid_timer','Invalid extra timer.');
+                    } elseif ($extend) {
+                        if(!$old || $old['cancelled'] || ($old['extension_seconds']??0)<=0) throw new HttpError(409,'timer_extension_unavailable','The extra time is no longer available.');
+                        $extension=$old['extension_seconds'];
+                        if ($deadline>max($now,$old['deadline_ms'])+$extension*1000) throw new HttpError(422,'invalid_timer','Invalid timer extension.');
                     }
                     if($cancel) $extension=0;
                     $s['timers'][$key]=['timer_id'=>'session:'.$id.':'.$key,'session_id'=>$id,'action_id'=>$key,'source_device'=>'session',
-                        'deadline_ms'=>$cancel ? ($old['deadline_ms']??$now) : $deadline,'cancelled'=>$cancel,'extension_seconds'=>$extension,'revision'=>($old['revision']??0)+1,
+                        'deadline_ms'=>$cancel ? ($old['deadline_ms']??$now) : $deadline,'cancelled'=>$cancel,'extension_seconds'=>$extension,'extra_offer_seconds'=>$offer,'revision'=>($old['revision']??0)+1,
                         'title'=>mb_substr($s['recipe']['title'].' · '.(array_values(array_filter($s['recipe']['actions'],fn($a)=>(string)$a['id']===$key))[0]['label']??'Cooking timer'),0,300)];
                     // Start delivery is WebSocket-only. Updates to an existing alarm need background delivery.
                     $push=$old!==null || $cancel;
@@ -272,7 +279,7 @@ final class CookingSessions
                             $this->database()->prepare('UPDATE timer_devices SET push_token=NULL,receive_timers=0 WHERE installation_id=? AND push_token=?')->execute([$d['installation_id'],$d['push_token']]);
                         }
                     }
-                    catch (Throwable $e) { /* Snapshot reconciliation remains authoritative. */ }
+                    catch (Throwable $e) { error_log('Cooking timer push failed: '.get_class($e)); }
                 }
             }
     }

@@ -31,6 +31,7 @@ class TimerSyncReceiver : FirebaseMessagingService() {
         if (message.data["kind"] != "recipe_timer") return
         try { TimerSyncNative.apply(this, JSONObject(message.data as Map<*, *>)) }
         catch (_: Exception) {
+            android.util.Log.e("CTRTimer", "Incoming timer update failed")
             // Permission failures must not create a fake running timer.
             // Snapshot reconciliation retries without an unsolicited notification.
         }
@@ -94,21 +95,38 @@ object TimerSyncNative {
         require(id.matches(Regex("[A-Za-z0-9:_-]{1,160}")))
         val version = data.getLong("revision")
         val revisions = JSONObject(p.getString("revisions", "{}")!!)
-        if (version <= revisions.optLong(id, 0)) return
+        if (version < revisions.optLong(id, 0)) return
+        val pending = TimerActions.pending(c)
+        if ((0 until pending.length()).any {
+            val action = pending.getJSONObject(it)
+            !action.optBoolean("sent") && action.optString("session_id") == session &&
+                action.getJSONObject("body").optString("action_id") == id.substringAfterLast(":")
+        }) return
         val startAlarm = id.endsWith(":__plan_start")
         val key = if (startAlarm) "plan-start:$uid:$session" else "remote:$id"
         if (startAlarm && !RecipeTimers.rows(c).has(key)) return
         val cancelled = data.optString("cancelled") in listOf("1", "true")
         val deadline = data.getLong("deadline_ms") - p.getLong("clockOffset", 0L)
         val extension = data.optInt("extension_seconds", 0)
-        if (cancelled || (deadline <= System.currentTimeMillis() && extension <= 0)) {
-            RecipeTimers.cancel(c, key)
+        val offer = data.optInt("extra_offer_seconds", 0)
+        if (cancelled) {
+            val old = RecipeTimers.rows(c).optJSONObject(key)
+            if (offer > 0) {
+                if (version > revisions.optLong(id, 0) || old == null || !old.optBoolean("cancelled") || old.optInt("extra_offer_seconds") != offer) {
+                    RecipeTimers.cancel(c, key)
+                    val rows = RecipeTimers.rows(c)
+                    rows.put(key, JSONObject().put("deadline", deadline).put("title", data.optString("title"))
+                        .put("cancelled", true).put("extension_seconds", 0).put("extra_offer_seconds", offer))
+                    RecipeTimers.save(c, rows)
+                    RecipeTimers.showExtraOffer(c, key)
+                }
+            } else RecipeTimers.cancel(c, key)
         } else {
             check(!NotificationPreferences.enabled(c, "timers") || Build.VERSION.SDK_INT < 33 || c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
             val rows = RecipeTimers.rows(c)
             val old = rows.optJSONObject(key)
             val title = data.getString("title")
-            if (old == null || old.optLong("deadline") != deadline || old.optString("title") != title || old.optInt("extension_seconds", 0) != extension) {
+            if (deadline > System.currentTimeMillis() || old == null || old.optLong("deadline") != deadline || old.optString("title") != title || old.optInt("extension_seconds", 0) != extension) {
                 rows.put(key, JSONObject().put("deadline", deadline).put("title", title).put("tone", RecipeTimers.tone(c)).put("extension_seconds", extension))
                 RecipeTimers.save(c, rows)
                 try { if (deadline > System.currentTimeMillis()) RecipeTimers.schedule(c, key, deadline) } catch (error: Exception) {

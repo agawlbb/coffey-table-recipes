@@ -1,3 +1,4 @@
+import 'support/native_timer_fake.dart';
 import 'support/local_storage.dart';
 
 import 'dart:async';
@@ -44,6 +45,8 @@ void main() {
   late Map<String, dynamic> state;
   late List<Map<String, dynamic>> writes;
   late bool offline;
+  late bool publishSnapshots;
+  late NativeTimerFake native;
   late Set<String> operations;
   Future<Map<String, dynamic>> request(
     String path, {
@@ -71,6 +74,7 @@ void main() {
             'deadline_ms': body['deadline_ms'] ?? old?['deadline_ms'],
             'cancelled': body['cancelled'],
             'extension_seconds': body['extension_seconds'] ?? 0,
+            'extra_offer_seconds': body['extra_offer_seconds'] ?? 0,
             'revision': (old?['revision'] ?? 0) + 1,
           },
         ];
@@ -84,25 +88,26 @@ void main() {
       }
       state['revision'] = (state['revision'] as int) + 1;
     }
-    await sync.accept({
-      'sessions': [state],
-    });
+    if (publishSnapshots) {
+      await sync.accept({
+        'sessions': [state],
+      });
+    }
     return {'session': jsonDecode(jsonEncode(state))};
   }
 
   setUp(() async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
+    native = NativeTimerFake();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          NativeTimers.channel,
-          (call) async => call.method == 'list' ? [] : null,
-        );
+        .setMockMethodCallHandler(NativeTimers.channel, native.call);
     storage = MemoryLocalStorage();
     state = cookingFixture();
     writes = [];
     operations = {};
     offline = false;
+    publishSnapshots = true;
     sync = CookingSessions(
       storage: storage,
       request: request,
@@ -255,36 +260,33 @@ void main() {
     expect(state['timers'], hasLength(1));
     expect(state['timers'][0]['cancelled'], false);
   });
-  test(
-    'session timer outbox preserves range metadata and consumes an extension',
-    () async {
-      offline = true;
-      final key = 'remote:session:${state['id']}:2';
-      final deadline = DateTime.now().add(const Duration(minutes: 1));
-      await NativeTimers.schedule(key, deadline, 'Soup', extensionSeconds: 120);
-      await sync.refresh();
-      expect(sync.timers('${state['id']}').single['extension_seconds'], 120);
-      sync.dispose();
-      sync = CookingSessions(
-        storage: storage,
-        request: request,
-        installation: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-      );
-      await sync.start();
-      offline = false;
-      await sync.refresh();
-      expect(writes.single['extension_seconds'], 120);
-      expect(state['timers'][0]['extension_seconds'], 120);
-      await NativeTimers.extend(
-        key,
-        now: deadline.add(const Duration(seconds: 1)),
-      );
-      await sync.refresh();
-      expect(writes.last['extend'], isTrue);
-      expect(writes.last['extension_seconds'], 0);
-      expect(state['timers'][0]['extension_seconds'], 0);
-    },
-  );
+  test('session timer outbox preserves repeated extra time', () async {
+    offline = true;
+    final key = 'remote:session:${state['id']}:2';
+    final deadline = DateTime.now().add(const Duration(minutes: 1));
+    await NativeTimers.schedule(key, deadline, 'Soup', extensionSeconds: 120);
+    await sync.refresh();
+    expect(sync.timers('${state['id']}').single['extension_seconds'], 120);
+    sync.dispose();
+    sync = CookingSessions(
+      storage: storage,
+      request: request,
+      installation: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    );
+    await sync.start();
+    offline = false;
+    await sync.refresh();
+    expect(writes.single['extension_seconds'], 120);
+    expect(state['timers'][0]['extension_seconds'], 120);
+    await NativeTimers.extend(
+      key,
+      now: deadline.subtract(const Duration(seconds: 1)),
+    );
+    await sync.refresh();
+    expect(writes.last['extend'], isTrue);
+    expect(writes.last['extension_seconds'], 120);
+    expect(state['timers'][0]['extension_seconds'], 120);
+  });
   test('native notification actions are durable, idempotent and account/device scoped', () async {
     final operation = {
       'account_uid': null,
@@ -321,6 +323,53 @@ void main() {
     expect(writes.single['expected_deadline_ms'], 1800000000000);
     expect(state['timers'][0]['extension_seconds'], 0);
   });
+  test('acknowledged timer state survives a delayed socket snapshot', () async {
+    publishSnapshots = false;
+    final key = 'remote:session:${state['id']}:2';
+    final deadline = DateTime.now().add(const Duration(minutes: 2));
+    await NativeTimers.schedule(key, deadline, 'Soup', extensionSeconds: 120);
+    await sync.refresh();
+    expect(
+      sync.timers('${state['id']}').single['deadline_ms'],
+      deadline.millisecondsSinceEpoch,
+    );
+    await NativeTimers.cancel(key);
+    await sync.refresh();
+    expect(sync.timers('${state['id']}').single['cancelled'], true);
+    expect(NativeTimers.active.value, isEmpty);
+  });
+
+  test(
+    'offline Silence and a later extra timer reconcile after reconnect',
+    () async {
+      final key = 'remote:session:${state['id']}:2';
+      final deadline = DateTime.now().add(const Duration(seconds: 1));
+      await NativeTimers.schedule(key, deadline, 'Soup', extensionSeconds: 120);
+      await sync.refresh();
+      offline = true;
+      native.now = () => deadline.add(const Duration(seconds: 1));
+      await NativeTimers.silence(key);
+      expect(sync.timers('${state['id']}').single['cancelled'], true);
+      expect(sync.timers('${state['id']}').single['extra_offer_seconds'], 120);
+      final selection = deadline.add(const Duration(seconds: 46));
+      native.now = () => selection;
+      await NativeTimers.extend(key);
+      expect(sync.timers('${state['id']}').single['cancelled'], false);
+      expect(
+        NativeTimers.active.value.single['deadline'],
+        selection.add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+      );
+      offline = false;
+      await sync.refresh();
+      expect(
+        state['timers'][0]['deadline_ms'],
+        selection.add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+      );
+      expect(state['timers'][0]['extension_seconds'], 120);
+      expect(state['timers'][0]['extra_offer_seconds'], 0);
+    },
+  );
+
   test('ending removes session and carries cancellation state', () async {
     await sync.end('${state['id']}');
     expect(sync.sessions, isEmpty);

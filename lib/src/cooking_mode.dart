@@ -351,7 +351,7 @@ class _CookingModeState extends State<CookingMode>
       _timers.clear();
       for (final row in NativeTimers.active.value) {
         final key = row['key'] as String;
-        if (key.startsWith(prefix)) {
+        if (key.startsWith(prefix) && row['cancelled'] != true) {
           _timers[key.substring(
             prefix.length,
           )] = DateTime.fromMillisecondsSinceEpoch(
@@ -373,7 +373,7 @@ class _CookingModeState extends State<CookingMode>
         _timers.clear();
         for (final row in rows) {
           final key = row['key'] as String;
-          if (key.startsWith(prefix)) {
+          if (key.startsWith(prefix) && row['cancelled'] != true) {
             _timers[key.substring(
               prefix.length,
             )] = DateTime.fromMillisecondsSinceEpoch(
@@ -411,6 +411,7 @@ class _CookingModeState extends State<CookingMode>
           running,
           now: widget.now(),
         );
+        final sounding = NativeTimers.isSounding(running, now: widget.now());
         final action = await showDialog<String>(
           context: context,
           builder: (context) => AlertDialog(
@@ -427,13 +428,15 @@ class _CookingModeState extends State<CookingMode>
                 child: const Text('Keep timer'),
               ),
               TextButton(
-                onPressed: () => Navigator.pop(context, 'cancel'),
-                child: const Text('Cancel timer'),
+                onPressed: () =>
+                    Navigator.pop(context, sounding ? 'silence' : 'cancel'),
+                child: Text(sounding ? 'Silence' : 'Cancel timer'),
               ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, 'edit'),
-                child: const Text('Change timer'),
-              ),
+              if (!sounding)
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, 'edit'),
+                  child: const Text('Change timer'),
+                ),
             ],
           ),
         );
@@ -444,10 +447,10 @@ class _CookingModeState extends State<CookingMode>
               'action_id': id,
               'cancelled': false,
               'extend': true,
-              'extension_seconds': 0,
-              'deadline_ms': _sessions.now
-                  .add(Duration(seconds: extension))
-                  .millisecondsSinceEpoch,
+              'extension_seconds': extension,
+              'deadline_ms': DateTime.fromMillisecondsSinceEpoch(
+                (running['deadline'] as num).toInt(),
+              ).add(Duration(seconds: extension)).millisecondsSinceEpoch,
               'revision': sessionTimer?['revision'] ?? 0,
             });
           } else {
@@ -460,11 +463,12 @@ class _CookingModeState extends State<CookingMode>
           }
           return;
         }
-        if (action == 'cancel') {
+        if (action == 'cancel' || action == 'silence') {
           if (widget.sessionId != null && !NativeTimers.supported) {
             await _sessions.change(widget.sessionId!, 'timer', {
               'action_id': id,
               'cancelled': true,
+              if (action == 'silence') 'silence': true,
               'revision':
                   (_session?['timers'] as List? ?? [])
                       .where((t) => '${t['action_id']}' == id)
@@ -472,7 +476,11 @@ class _CookingModeState extends State<CookingMode>
                   0,
             });
           } else {
-            await NativeTimers.cancel(_timerKey(id));
+            if (action == 'silence') {
+              await NativeTimers.silence(_timerKey(id));
+            } else {
+              await NativeTimers.cancel(_timerKey(id));
+            }
           }
           if (mounted) setState(() => _timers.remove(id));
           return;
@@ -866,7 +874,7 @@ class _CookingModeState extends State<CookingMode>
                                                 _timers.containsKey(
                                                       '${action['id']}',
                                                     )
-                                                    ? '${_remaining(_timers['${action['id']}']!)} · Cancel'
+                                                    ? '${_remaining(_timers['${action['id']}']!)} · ${_timers['${action['id']}']!.isAfter(widget.now()) ? 'Cancel' : 'Silence'}'
                                                     : '${action['label'] ?? 'Start timer'} · ${formatRecipeTimeRange(action)}',
                                               ),
                                             )

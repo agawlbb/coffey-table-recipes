@@ -1,3 +1,5 @@
+import 'support/native_timer_fake.dart';
+
 import 'package:coffey_table_recipes/src/child_mode.dart';
 
 import 'dart:async';
@@ -85,21 +87,9 @@ void main() {
   testWidgets(
     'timers remain visible across pages and stop safely from the global sheet',
     (tester) async {
-      final rows = <Map<String, dynamic>>[];
-      var failCancel = true;
+      final native = NativeTimerFake()..failCancel = true;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(NativeTimers.channel, (call) async {
-            if (call.method == 'list') return rows;
-            final args = call.arguments as Map;
-            if (call.method == 'schedule') {
-              rows.add(Map<String, dynamic>.from(args));
-            }
-            if (call.method == 'cancel') {
-              if (failCancel) throw PlatformException(code: 'cancel');
-              rows.removeWhere((row) => row['key'] == args['key']);
-            }
-            return null;
-          });
+          .setMockMethodCallHandler(NativeTimers.channel, native.call);
       final navigator = GlobalKey<NavigatorState>();
       await tester.pumpWidget(
         MaterialApp(
@@ -134,24 +124,24 @@ void main() {
       await tester.pump();
       expect(
         tester
-            .widget<TextButton>(find.widgetWithText(TextButton, 'Stop'))
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Cancel'))
             .onPressed,
         isNull,
       );
       childMode.value = false;
       await tester.pump();
-      await tester.tap(find.text('Stop'));
+      await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Could not stop'), findsOneWidget);
       expect(NativeTimers.active.value, hasLength(1));
-      failCancel = false;
+      native.failCancel = false;
       await NativeTimers.schedule(
         '14:2',
         DateTime.now().add(const Duration(minutes: 5)),
         'Bread',
       );
       await tester.pump();
-      await tester.tap(find.text('Stop').first);
+      await tester.tap(find.text('Cancel').first);
       await tester.pumpAndSettle();
       expect(find.byType(RunningTimersSheet), findsNothing);
       expect(find.text('Another page'), findsOneWidget);
@@ -164,56 +154,53 @@ void main() {
   );
 
   testWidgets(
-    'expired ranges offer the remainder once and retain it on failure',
+    'Silence offers a separate timer and repeated additions preserve the preset',
     (tester) async {
-      final rows = <Map<String, dynamic>>[
-        {
-          'key': 'range',
-          'title': 'Soup',
-          'deadline': DateTime.now()
-              .subtract(const Duration(seconds: 1))
-              .millisecondsSinceEpoch,
-          'extension_seconds': 120,
-        },
-      ];
-      var fail = true;
-      final schedules = <Map<String, dynamic>>[];
+      final native = NativeTimerFake();
+      final now = DateTime.now();
+      native.rows.add({
+        'key': 'range',
+        'title': 'Soup',
+        'deadline': now
+            .subtract(const Duration(seconds: 1))
+            .millisecondsSinceEpoch,
+        'extension_seconds': 120,
+      });
+      native.failAction = true;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(NativeTimers.channel, (call) async {
-            if (call.method == 'list') return rows;
-            if (call.method == 'schedule') {
-              if (fail) throw PlatformException(code: 'permission');
-              final args = Map<String, dynamic>.from(call.arguments as Map);
-              schedules.add(args);
-              rows
-                ..clear()
-                ..add(args);
-            }
-            return null;
-          });
+          .setMockMethodCallHandler(NativeTimers.channel, native.call);
       await NativeTimers.restore();
       await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: RunningTimersSheet())),
       );
-      expect(find.text('Add 2 min'), findsOneWidget);
-      await tester.tap(find.text('Add 2 min'));
-      await tester.pump();
-      expect(NativeTimers.active.value.single['extension_seconds'], 120);
-      expect(find.text('Add 2 min'), findsOneWidget);
-      fail = false;
-      await tester.tap(find.text('Add 2 min'));
-      await tester.pump();
-      expect(schedules, hasLength(1));
-      expect(schedules.single['extension_seconds'], 0);
-      expect(
-        (schedules.single['deadline'] as int) -
-            DateTime.now().millisecondsSinceEpoch,
-        closeTo(120000, 1000),
-      );
-      await NativeTimers.restore();
-      expect(NativeTimers.active.value.single['extension_seconds'], 0);
+      expect(find.text('Silence'), findsOneWidget);
       expect(find.text('Add 2 min'), findsNothing);
-      await expectLater(NativeTimers.extend('range'), throwsStateError);
+      await tester.tap(find.text('Silence'));
+      await tester.pump();
+      expect(NativeTimers.active.value.single['cancelled'], isNull);
+      native.failAction = false;
+      await tester.tap(find.text('Silence'));
+      await tester.pump();
+      expect(NativeTimers.active.value.single['cancelled'], true);
+      expect(find.text('Start 2 min timer'), findsOneWidget);
+      final selected = DateTime.now().add(const Duration(seconds: 45));
+      native.now = () => selected;
+      await tester.tap(find.text('Start 2 min timer'));
+      await tester.pump();
+      expect(
+        NativeTimers.active.value.single['deadline'],
+        selected.add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+      );
+      expect(find.text('Add 2 min'), findsOneWidget);
+      await tester.tap(find.text('Add 2 min'));
+      await tester.pump();
+      await tester.tap(find.text('Add 2 min'));
+      await tester.pump();
+      expect(
+        NativeTimers.active.value.single['deadline'],
+        selected.add(const Duration(minutes: 6)).millisecondsSinceEpoch,
+      );
+      expect(NativeTimers.active.value.single['extension_seconds'], 120);
       await tester.pumpWidget(const SizedBox());
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),

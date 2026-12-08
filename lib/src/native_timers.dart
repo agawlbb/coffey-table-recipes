@@ -29,6 +29,7 @@ class NativeTimers {
   static const channel = MethodChannel('coffey_table_recipes/timers');
   static final active = ValueNotifier<List<Map<String, dynamic>>>([]);
   static int _revision = 0;
+  static Future<void> Function()? onNativeAction;
   static Future<void> Function(String key, DateTime? deadline, String? title)?
   onLocalChange;
   static bool get supported =>
@@ -82,50 +83,47 @@ class NativeTimers {
     }
   }
 
-  static final Set<String> _extending = {};
+  static bool isOffer(Map<String, dynamic> row) =>
+      row['cancelled'] == true && (row['extra_offer_seconds'] as num? ?? 0) > 0;
+
+  static bool isSounding(Map<String, dynamic> row, {DateTime? now}) =>
+      !isOffer(row) &&
+      (row['deadline'] as num? ?? double.infinity) <=
+          (now ?? DateTime.now()).millisecondsSinceEpoch;
 
   static int remainingExtension(Map<String, dynamic> row, {DateTime? now}) {
-    final deadline = row['deadline'] as num?;
-    if (deadline == null ||
-        deadline > (now ?? DateTime.now()).millisecondsSinceEpoch) {
-      return 0;
-    }
+    if (isOffer(row)) return (row['extra_offer_seconds'] as num).toInt();
+    if (isSounding(row, now: now)) return 0;
     return (row['extension_seconds'] as num?)?.toInt() ?? 0;
   }
 
   static Future<void> extend(String key, {DateTime? now}) async {
-    if (!_extending.add(key)) return;
+    final row = active.value.where((r) => r['key'] == key).firstOrNull;
+    if (row == null || remainingExtension(row, now: now) <= 0) {
+      throw StateError('The extra time is no longer available.');
+    }
+    await act(key, isOffer(row) ? 'start_extra' : 'extend');
+  }
+
+  static final Set<String> _acting = {};
+  static Future<void> act(String key, String action) async {
+    if (!supported || !_acting.add(key)) return;
+    _revision++;
     try {
-      final row = active.value.where((r) => r['key'] == key).firstOrNull;
-      final seconds = row == null ? 0 : remainingExtension(row, now: now);
-      if (seconds <= 0) {
-        throw StateError('The remaining time is no longer available.');
-      }
-      await schedule(
-        key,
-        (now ?? DateTime.now()).add(Duration(seconds: seconds)),
-        '${row!['title'] ?? 'Cooking timer'}',
-        extending: true,
-      );
+      await channel.invokeMethod<void>('timerAction', {
+        'key': key,
+        'action': action,
+      });
+      await onNativeAction?.call();
+      await restore();
     } finally {
-      _extending.remove(key);
+      _revision++;
+      _acting.remove(key);
     }
   }
 
-  static Future<void> cancel(String key) async {
-    if (supported) {
-      await channel.invokeMethod<void>('cancel', {'key': key});
-      _revision++;
-      active.value = active.value.where((row) => row['key'] != key).toList();
-      try {
-        await onLocalChange?.call(key, null, null);
-      } catch (_) {
-        cookingSessions.reportError(
-          'Timer stopped here. Other devices could not be updated.',
-        );
-      }
-    }
-  }
+  static Future<void> silence(String key) => act(key, 'silence');
+  static Future<void> cancel(String key) => act(key, 'cancel');
 }
 
 class TimerSettings extends StatefulWidget {

@@ -1,3 +1,5 @@
+import 'support/native_timer_fake.dart';
+
 import 'package:coffey_table_recipes/src/cooking_mode.dart';
 import 'package:coffey_table_recipes/src/native_timers.dart';
 import 'package:flutter/material.dart';
@@ -71,22 +73,14 @@ void main() {
   }
 
   testWidgets(
-    'range timers start at the minimum and offer the remainder on expiry',
+    'range timers start at the minimum, add time while running and Silence at expiry',
     (tester) async {
       var now = DateTime.now();
       final start = now;
-      final schedules = <Map<String, dynamic>>[];
+      final native = NativeTimerFake()..now = () => now;
       NativeTimers.active.value = [];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(NativeTimers.channel, (call) async {
-            if (call.method == 'list') {
-              return schedules.isEmpty ? [] : [schedules.last];
-            }
-            if (call.method == 'schedule') {
-              schedules.add(Map<String, dynamic>.from(call.arguments as Map));
-            }
-            return null;
-          });
+          .setMockMethodCallHandler(NativeTimers.channel, native.call);
       await tester.pumpWidget(
         MaterialApp(
           home: CookingMode(
@@ -115,27 +109,30 @@ void main() {
       await tester.tap(find.text('Simmer · 3–5 min'));
       await tester.pump();
       expect(
-        schedules.single['deadline'],
+        native.rows.single['deadline'],
         start.add(const Duration(minutes: 3)).millisecondsSinceEpoch,
       );
-      expect(schedules.single['extension_seconds'], 120);
-      now = start.add(const Duration(seconds: 181));
+      expect(native.rows.single['extension_seconds'], 120);
+      now = start.add(const Duration(seconds: 60));
       await tester.pump(const Duration(seconds: 1));
-      await tester.tap(find.textContaining('Time is up').last);
+      await tester.tap(find.textContaining('· Cancel').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add 2 min'));
       await tester.pumpAndSettle();
-      expect(schedules, hasLength(2));
       expect(
-        schedules.last['deadline'],
-        now.add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+        native.rows.single['deadline'],
+        start.add(const Duration(minutes: 5)).millisecondsSinceEpoch,
       );
-      expect(schedules.last['extension_seconds'], 0);
-      now = now.add(const Duration(seconds: 121));
+      expect(native.rows.single['extension_seconds'], 120);
+      now = start.add(const Duration(seconds: 301));
       await tester.pump(const Duration(seconds: 1));
       await tester.tap(find.textContaining('Time is up').last);
       await tester.pumpAndSettle();
       expect(find.text('Add 2 min'), findsNothing);
+      await tester.tap(find.text('Silence'));
+      await tester.pumpAndSettle();
+      expect(native.rows.single['cancelled'], true);
+      expect(native.rows.single['extra_offer_seconds'], 120);
       await tester.pumpWidget(const SizedBox());
       NativeTimers.active.value = [];
     },
@@ -191,9 +188,9 @@ void main() {
     now = now.add(const Duration(seconds: 3));
     await tester.pump(const Duration(seconds: 1));
     expect(find.textContaining('Time is up'), findsOneWidget);
-    await tester.tap(find.textContaining('Cancel'));
+    await tester.tap(find.textContaining('Silence'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel timer'));
+    await tester.tap(find.text('Silence'));
     await tester.pumpAndSettle();
     expect(find.text('Rest · 0 min 2 sec'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

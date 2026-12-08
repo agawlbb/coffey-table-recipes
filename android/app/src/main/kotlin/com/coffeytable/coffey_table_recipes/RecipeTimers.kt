@@ -62,6 +62,25 @@ object RecipeTimers {
         val all = rows(c); all.remove(key); save(c, all)
         RecipeTimerService.stopTimer(c, key)
     }
+    fun showExtraOffer(c: Context, key: String) {
+        if (!NotificationPreferences.allowed(c, "timers")) return
+        if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val row = rows(c).optJSONObject(key) ?: return
+        val extra = row.optInt("extra_offer_seconds", 0)
+        if (extra <= 0) return
+        val manager = c.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel("cooking_extra", "Extra cooking timers", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
+        fun action(value: String) = PendingIntent.getBroadcast(c, 0, Intent(c, RecipeTimerReceiver::class.java)
+            .setAction(value).setData(Uri.parse("recipe-timer://$value/" + Uri.encode(key) + "/" + row.getLong("deadline")))
+            .putExtra("key", key).putExtra("deadline", row.getLong("deadline")), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, "cooking_extra") else Notification.Builder(c)
+        manager.notify(key, 1, builder.setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(row.optString("title"))
+            .setContentText("Extra timer ready").setContentIntent(open).setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null, TimerActions.label(extra).replaceFirst("Add ", "Start ") + " timer", action("start_extra")).build())
+            .addAction(Notification.Action.Builder(null, "Cancel", action("cancel")).build()).build())
+    }
+
     fun tones(c: Context): List<Map<String, String>> {
         val result = mutableListOf(mapOf("value" to "", "label" to "Default alarm"))
         val manager = RingtoneManager(c); manager.setType(RingtoneManager.TYPE_ALARM)
@@ -83,11 +102,22 @@ object RecipeTimers {
                         result.success(null)
                     }
                     "pendingActions" -> result.success(TimerActions.rows(activity))
-                    "acknowledgeAction" -> { TimerActions.acknowledge(activity, call.argument<String>("account_uid")!!, call.argument<String>("operation_id")!!); result.success(null) }
+                    "acknowledgeAction" -> {
+                        if (call.argument<String>("account_uid") != activity.getSharedPreferences("timer_sync", Context.MODE_PRIVATE).getString("uid", "")) { result.success(null); return@setMethodCallHandler }
+                        (call.argument<List<Map<String, Any?>>>("timers") ?: emptyList()).forEach { timer ->
+                            TimerSyncNative.recordRevision(activity, timer["timer_id"] as String, (timer["revision"] as Number).toLong())
+                        }
+                        TimerActions.acknowledge(activity, call.argument<String>("account_uid")!!, call.argument<String>("operation_id")!!); result.success(null) }
                     "syncActions" -> { TimerActions.sync(activity); result.success(null) }
                     "syncRevision" -> result.success(TimerSyncNative.revision(activity, call.argument<String>("timer_id")!!))
                     "recordSyncRevision" -> { TimerSyncNative.recordRevision(activity, call.argument<String>("timer_id")!!, call.argument<Number>("revision")!!.toLong()); result.success(null) }
                     "forgetSyncRevision" -> { TimerSyncNative.recordRevision(activity, call.argument<String>("timer_id")!!, null); result.success(null) }
+                    "timerAction" -> {
+                        val key = call.argument<String>("key")!!
+                        val row = rows(activity).optJSONObject(key)
+                        if (row != null) TimerActions.action(activity, key, row.getLong("deadline"), call.argument<String>("action")!!)
+                        result.success(null)
+                    }
                     "applyRemote" -> { TimerSyncNative.apply(activity, JSONObject(call.arguments as Map<*, *>)); result.success(null) }
                     "requestTimerPermissions" -> {
                         val manager = activity.getSystemService(AlarmManager::class.java)
@@ -98,7 +128,7 @@ object RecipeTimers {
                     }
                     "list" -> {
                         val all = rows(activity)
-                        result.success(all.keys().asSequence().map { key -> mapOf("key" to key, "deadline" to all.getJSONObject(key).getLong("deadline"), "title" to all.getJSONObject(key).optString("title", "Cooking timer"), "extension_seconds" to all.getJSONObject(key).optInt("extension_seconds", 0)) }.toList())
+                        result.success(all.keys().asSequence().map { key -> mapOf("key" to key, "deadline" to all.getJSONObject(key).getLong("deadline"), "title" to all.getJSONObject(key).optString("title", "Cooking timer"), "extension_seconds" to all.getJSONObject(key).optInt("extension_seconds", 0), "cancelled" to all.getJSONObject(key).optBoolean("cancelled", false), "extra_offer_seconds" to all.getJSONObject(key).optInt("extra_offer_seconds", 0)) }.toList())
                     }
                     "schedule" -> {
                         val manager = activity.getSystemService(AlarmManager::class.java)
@@ -139,10 +169,10 @@ object RecipeTimers {
 
 class RecipeTimerReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent) {
-        if (intent.action == "stop" || intent.action == "extend") {
+        if (intent.action in listOf("stop", "extend", "silence", "start_extra", "cancel")) {
             val key=intent.getStringExtra("key") ?: return
             val pending=goAsync()
-            try { TimerActions.action(c,key,intent.getLongExtra("deadline",0),intent.action=="extend"); TimerActions.sync(c) { pending.finish() } }
+            try { TimerActions.action(c,key,intent.getLongExtra("deadline",0),if (intent.action == "stop") "silence" else intent.action!!); TimerActions.sync(c) { pending.finish() } }
             catch (_: Exception) { pending.finish() }
             return
         }
@@ -182,7 +212,7 @@ class RecipeTimerService : Service() {
         val key = intent?.getStringExtra("key") ?: return START_NOT_STICKY
         if (intent.action == "stop") {
             val row=RecipeTimers.rows(this).optJSONObject(key) ?: return START_NOT_STICKY
-            TimerActions.action(this,key,row.getLong("deadline"),false); TimerActions.sync(this); return START_NOT_STICKY
+            TimerActions.action(this,key,row.getLong("deadline"),"silence"); TimerActions.sync(this); return START_NOT_STICKY
         }
         if (!NotificationPreferences.allowed(this, "timers")) { stopSelf(); return START_NOT_STICKY }
         val row = RecipeTimers.rows(this).optJSONObject(key) ?: return START_NOT_STICKY
@@ -192,9 +222,7 @@ class RecipeTimerService : Service() {
             Intent(this,RecipeTimerReceiver::class.java).setAction(action).setData(Uri.parse("recipe-timer://$action/"+Uri.encode(key)+"/"+row.getLong("deadline"))).putExtra("key",key).putExtra("deadline",row.getLong("deadline")),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this,"cooking_alarms") else Notification.Builder(this)
         builder.setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(row.optString("title", "Cooking timer")).setContentText("Time is up")
-            .setCategory(Notification.CATEGORY_ALARM).setOngoing(true).addAction(Notification.Action.Builder(null,"Stop",actionIntent("stop")).build())
-        val extension=row.optInt("extension_seconds",0)
-        if(extension>0) builder.addAction(Notification.Action.Builder(null,TimerActions.label(extension),actionIntent("extend")).build())
+            .setCategory(Notification.CATEGORY_ALARM).setOngoing(true).addAction(Notification.Action.Builder(null,if (key.startsWith("plan-start:")) "Cancel" else "Silence",actionIntent(if (key.startsWith("plan-start:")) "cancel" else "silence")).build())
         val notification=builder.build()
         startForeground(8101, notification)
         manager.notify(key,1,notification)

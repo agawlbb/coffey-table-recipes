@@ -97,7 +97,7 @@ final class SiriConnection {
         try await socket.send(.data(JSONSerialization.data(withJSONObject: value)))
     }
 
-    func receive() async throws -> [String: Any] {
+    func receive(allowError: Bool = false) async throws -> [String: Any] {
         let message = try await socket.receive()
         try checkAccount()
         let data: Data
@@ -109,7 +109,7 @@ final class SiriConnection {
         guard let value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw Self.failure("CTR returned an unreadable response.")
         }
-        if value["type"] as? String == "error" {
+        if !allowError && value["type"] as? String == "error" {
             throw Self.failure("CTR could not complete the request. Open the app to check your connection and access.")
         }
         return value
