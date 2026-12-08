@@ -302,7 +302,8 @@ class KeepSync:
                         current_ctr = {item["id"]: {"summary": item["name"].strip(),
                             "status": "completed" if item["checked"] else "needs_action"}
                             for item in local["items"]} if local is not None else None
-                        if (self.keep_contents(lists, self.selection["keep_list_id"]) == self.confirmed_keep
+                        if (getattr(ctr, "last_update_success", True)
+                                and self.keep_contents(lists, self.selection["keep_list_id"]) == self.confirmed_keep
                                 and current_ctr == self.confirmed_ctr):
                             self.status = "synced"
                             self.publish()

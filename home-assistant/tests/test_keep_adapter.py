@@ -99,6 +99,13 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         await adapter.sync("poll")
         self.assertGreater(ctr.client.read.await_count, 0)
 
+    async def test_unchanged_keep_cannot_confirm_an_unavailable_ctr_connection(self):
+        adapter, ctr, keep = self.make_adapter()
+        self.assertEqual((await adapter.sync("startup"))["status"], "synced")
+        ctr.last_update_success = False
+        ctr.client.read.side_effect = ConnectionError("offline")
+        self.assertEqual((await adapter.sync("poll"))["status"], "not_confirmed")
+
     async def test_keep_network_failure_does_not_read_or_write_ctr(self):
         adapter, ctr, keep = self.make_adapter()
         keep.api.fetch_all_lists.side_effect = ConnectionError()
