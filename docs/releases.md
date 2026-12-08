@@ -2194,7 +2194,48 @@ Focused validation: eight new SQLite-backed retirement/restart/recovery cases,
 and affected-file analysis passed. The first run exposed three incorrect fake
 server expectations in the new tests; the fixtures were corrected to distinguish
 delivery from pushed server state, and all eight new cases then passed. No full
-suite ran. Android Drive and signed iOS TestFlight delivery are pending.
+suite ran. Release source `37b9e4a9f511ee0a82438805ff80405442aa491b` is committed,
+pushed and tagged `v2.12.1`.
+
+Android built locally on VM-laptop and retains the existing signing identity.
+Package/version/build, non-debuggable status, JNI timer classes, compiled backend
+endpoint and native recipe-link filters passed. The APK is 71,874,201 bytes,
+SHA-256 `372c5672ff38e91ca5ce3d393d10d68e1924a026199c42e2926fb5e98987c6ec`.
+Actual certificate fingerprint
+`f8de933f14b9bb4b3191a94aedc8637972c5ab224565f6abd7808f8038d12097` matches
+the domain-root association; 16 KiB alignment passed.
+[Android Drive delivery](https://drive.google.com/file/d/1cUZdgfLLXGhG_bFBWhv8rz1hMQOHwNwq/view)
+was downloaded and its checksum matched. The informational notification was sent
+without a link/click action; only the older release APK
+`CoffeyTableRecipes-2.12.0-build82.apk` was trashed. Unrelated files were preserved.
+Local packages and disposable compiler/test/Gradle output have been removed.
+
+[Signed iOS run](https://github.com/agawlbb/coffey-table-recipes/actions/runs/48066073367)
+succeeded on standard `xcode-27`. Main app, TimerWidget and ShareExtension match
+the release source and 2.12.1/build 83. Strict signatures, App Store profiles,
+App Groups, production APNs, native Siri Firebase configuration and the domain-root
+iOS association against signed entitlements passed. Encryption declarations remain
+false; no cryptographic dependencies or distribution audience/settings changed,
+preserving the existing France exclusion. IPA SHA-256:
+`a69e37c8b0247d974cd3fab609a7450044b41b5f2dc8c836d3c6b87a1fb1dfa6`.
+Upload and signing-credential cleanup succeeded; the workflow has zero artifacts.
+Read-only Apple verification confirms build
+`4150151c-84e4-4059-87f2-b6a0309d1cfe` is VALID, unexpired,
+usesNonExemptEncryption=false and IN_BETA_TESTING, with auto-notify enabled and
+membership in the existing Family testers internal group. No tester invitations,
+audience or distribution settings were changed. Android and iOS delivery are
+finished and verified; no deployment or app build remains pending.
+
+No backend, HA, database or retired-web deployment was performed. Physical-device
+startup, native alarms and OS-level recipe-link opening were not exercised; hosted
+associations were checked against the actual signed packages.
+
+Cleanup verified: local APKs, task Gradle/compiler/test caches, downloaded raw
+logs/status files and the temporary 12 GiB filesystem/backing file
+`.cooking-release.ext4` are absent. Both mount namespaces and the temporary device
+node are cleared; the build directory is empty. Installed dependencies, permanent
+credentials and unrelated work are preserved. VM free space is 91 GiB; no task
+artifact is retained. No VPS staging or runtime change was made.
 
 ## Event-driven release 2.12.0 (82) — December 8, 2026
 
