@@ -153,3 +153,26 @@ uncapped `cpu.max`; no CPU/infrastructure setting was changed by this deployment
 Running status, zero restart-loop count/OOM events and source hash were verified.
 No app/image build, dependency install, schema change, deployment staging or
 rollback artifact. No deployment or app build remains pending for this repair.
+
+
+### Event-driven runtime — December 8, 2026
+
+Deployed backend source `d7e1a1c` with PHP 8.4.28 and inotify 3.0.1 as
+`ctr-backend:event-driven-20261208`. Runtime manifest
+`3735f3f5ecbafb8865f908dc1499e1bad16a3e164d79645b1d99b8a4b32e49fc`;
+transfer SHA-256 `8fb6d749e3c3ad5a13ebb1f7aa82045ea9a877b2ff834d61390e5d1d9439cc9a`.
+The prepared image passed isolated worker/photo checks at 256 MiB. All ten
+installed source hashes match the release. Only CTR was replaced; fourteen
+other running container IDs were unchanged. The installed Compose change was
+image-only, retaining 4096 CPU shares, uncapped `cpu.max=max 100000`, 256 MiB
+memory/no additional swap and PIDs 100. Runtime reports zero restarts/OOM;
+public health and both domain-root app associations return HTTPS 200 JSON.
+The container has no Docker healthcheck; health is established by the endpoint.
+
+Worker output/file notifications replace idle scans. Photos retain one-per-second
+pacing, and cooking sessions expire at their calculated deadlines. Forty distinct
+loopback wire cases and focused worker, cooking, photo and extraction fixtures
+passed. No full test suite or production recipe mutation was used for validation.
+The transfer/Compose staging files and both tags on the unused previous runtime
+were removed after verification. Local image-export/cache cleanup is part of the
+combined app-release completion record.

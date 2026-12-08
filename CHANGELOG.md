@@ -4,7 +4,7 @@ Release dates and changes are reconstructed from annotated Git tags, commit hist
 
 ## 2.12.0 — 2026-12-08
 
-Build 82; tag `v2.12.0`.
+Build 82; tag `v2.12.0`. Android Google Drive and signed iOS TestFlight delivery verified.
 
 - Replace idle backend job polling and photo scans with process/file notifications; schedule cooking expiry at its actual deadline.
 - Use pushed HA shopping updates and calendar notifications; retain Google Keep discovery with fewer redundant synchronization reads.

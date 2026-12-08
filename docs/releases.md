@@ -2179,3 +2179,43 @@ link resolution was not exercised; hosted association verification passed
 against the signed package. No Android build, upload, notification or cleanup
 was performed. No server, HA, database or web deployment was performed.
 This later documentation commit does not move the immutable release tag.
+
+
+## Event-driven release 2.12.0 (82) — December 8, 2026
+
+App source/tag: `d7e1a1c1fc5c7904b3d5d8c4c6d412a3276e0e68` / `v2.12.0`.
+Backend deployment uses that source; HA 0.4.4 includes availability corrections
+through `a11972b`. Their deployment records describe live source verification
+and preserved configuration.
+
+Android package/version/build and the retained signing certificate were verified.
+APK SHA-256 `7680ff73d626a9f7345f842f598fb8b9ce63a339233faf66c9589ee4053822c7`
+matched the downloaded [Drive upload](https://drive.google.com/file/d/1VzhhlolPOBoXcYb33xOcndxOB2dVRT4f/view).
+The informational release notification succeeded; only the older release APK
+`CoffeyTableRecipes-2.11.0-build79.apk` was trashed. Unrelated files were preserved.
+Domain-root assetlinks passed against the actual certificate fingerprint.
+
+[Signed iOS workflow](https://github.com/agawlbb/coffey-table-recipes/actions/runs/47958762278)
+succeeded on standard `xcode-27`. The app and both extensions passed App Store
+signature/profile, package identity, version/build and encryption-declaration
+checks. Production APNs and the domain-root iOS recipe association were verified
+against the exported app's signed entitlements. IPA SHA-256:
+`f4521682f752cba433f0b6c9cf055e6b574aabf43659621a214b38e9ffa6396f`.
+Apple build `9873fa3f-7936-4e24-bc00-a9bf28e52426` is VALID, not expired,
+non-exempt encryption false, `IN_BETA_TESTING`, auto-notify enabled, and available
+to the existing Family testers internal group. Tester audience was unchanged.
+Workflow artifacts were empty and signing-keychain/credential cleanup passed.
+
+Focused validation covered 52 Dart tests, affected Dart analysis, 21 HA lifecycle/
+calendar/Keep tests, 30 HA transport/adapter tests, 40 distinct backend WebSocket
+cases, and the affected worker/cooking/photo/extraction PHP fixtures. No complete
+test suite ran. Extracted-text timeout, photo original preservation and cooking
+deadline-only expiry were exercised. No Android device was connected; OS-level
+recipe-link resolution and physical lock-screen alarm/extension behavior remain
+manual acceptance checks. No live recipe/shopping test mutation was made.
+
+Cleanup verified: the VM task filesystem/backing file, test environments, local
+APK, image export, task builder cache, raw verification logs and staging are gone.
+The shared VM builder is stopped with its prior cache restored. Both VPS staging
+paths and the superseded runtime are absent; active runtime and installed
+dependencies remain. VM free disk is 93 GiB; no disposable task artifact remains.

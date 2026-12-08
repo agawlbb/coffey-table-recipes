@@ -385,3 +385,30 @@ and HomeAssistant plugin were used. No synthetic list edits, app build, Core/OS
 upgrade or backend deployment ran. No temporary deployment files or rollback
 copies were created; source rollback remains in Git. This closes the deferred
 Keep recovery deployment.
+
+
+## Event-driven operation — December 8, 2026
+
+Source `d7e1a1c` and availability corrections `ebfcd1d`/`a11972b` install integration
+0.4.4. Ten runtime files were installed via the existing File editor proxy and
+read back exactly; the only pre-existing manifest difference was old repository
+links. Configuration-validating restarts loaded the integration. The selected
+Keep list, household, calendar and persisted outbox/mapping were preserved; the
+old stored 10-second scan option is ignored by the push-only coordinator.
+
+Twenty-one focused HA lifecycle/calendar/Keep tests and thirty transport/adapter
+tests passed. Cases cover no shopping reads during 65 seconds of virtual idle,
+connection recovery/reauthentication, calendar edit/delete/unavailability and
+appearance, Keep unchanged-source discovery, edits arriving during discovery,
+and unconfirmed status while CTR is unavailable. Source validation did not run
+a complete suite or mutate live shopping data. Initial live checks after backend
+replacement confirmed successful reconnect and Keep synchronization of twenty
+mapped items with zero changes. The absent saved calendar entity led to the
+availability-event correction; no calendar selection/data was cleared.
+
+Final live verification after 0.4.4 restart: entry loaded, Keep `synced`, twenty
+mapped items, zero changes/no error; two discovery intervals left last successful
+reconciliation unchanged. Filtered CTR logs were empty. The absent calendar
+selection remained intact, with no recurring calendar errors. This verifies
+startup/reconnect and unchanged-source behavior, not a new user sign-in or a live
+shopping mutation.

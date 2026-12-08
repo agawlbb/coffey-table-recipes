@@ -234,14 +234,16 @@ Install the updated integration before retiring `ctr.coffeybean.com` DNS.
 
 ## Event-driven operation — December 8, 2026
 
-Integration 0.4.2 removes scheduled CTR shopping reads and the calendar minute
+Integration 0.4.4 removes scheduled CTR shopping reads and the calendar minute
 poll. Connection events report availability and initiate reauthentication for
 revoked credentials. The selected calendar and Keep list are preserved.
 Keep still discovers remote changes every minute because its source offers no
 push subscription; unchanged successful reads skip CTR snapshots and full
-reconciliation. Failed/unconfirmed work still retries and verifies remote writes.
+reconciliation. Failed/unconfirmed work still retries and verifies remote writes. A missing or
+unavailable calendar waits for its availability event; unchanged Keep data cannot
+confirm synchronization while the CTR connection is unavailable.
 
-Focused validation: 20 HA lifecycle/calendar/Keep tests and 29 transport/adapter
+Focused validation: 21 HA lifecycle/calendar/Keep tests and 30 transport/adapter
 tests passed, including a virtual 65-second idle interval without shopping reads,
 reconnect availability, authentication failure, calendar edits/deletions,
 unavailability, and Keep readback preservation. Deployment is recorded separately.
