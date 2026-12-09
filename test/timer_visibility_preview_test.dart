@@ -206,6 +206,30 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
+  testWidgets(
+    'shared timer controls recover when the native record is missing',
+    (tester) async {
+      final native = NativeTimerFake();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(NativeTimers.channel, native.call);
+      final now = DateTime.now();
+      final timer = {
+        'deadline': now
+            .subtract(const Duration(seconds: 1))
+            .millisecondsSinceEpoch,
+        'title': 'Soup',
+        'extension_seconds': 120,
+      };
+      await NativeTimers.silence('missing', timer: timer);
+      expect(NativeTimers.active.value.single['cancelled'], true);
+      expect(NativeTimers.active.value.single['extra_offer_seconds'], 120);
+      await NativeTimers.extend('missing');
+      expect(NativeTimers.active.value.single['cancelled'], false);
+      expect(NativeTimers.active.value.single['extension_seconds'], 120);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets('an older restore cannot erase a newly scheduled timer', (
     tester,
   ) async {

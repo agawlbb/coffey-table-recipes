@@ -406,6 +406,9 @@ class _CookingModeState extends State<CookingMode>
             {
               'deadline': _timers[id]!.millisecondsSinceEpoch,
               'extension_seconds': sessionTimer?['extension_seconds'] ?? 0,
+              'title':
+                  sessionTimer?['title'] ??
+                  '${widget.recipe['title'] ?? 'Cooking timer'}',
             };
         final extension = NativeTimers.remainingExtension(
           running,
@@ -454,7 +457,11 @@ class _CookingModeState extends State<CookingMode>
               'revision': sessionTimer?['revision'] ?? 0,
             });
           } else {
-            await NativeTimers.extend(_timerKey(id), now: widget.now());
+            await NativeTimers.extend(
+              _timerKey(id),
+              now: widget.now(),
+              timer: Map<String, dynamic>.from(running),
+            );
           }
           if (widget.sessionId != null) {
             _sessionChanged();
@@ -477,9 +484,15 @@ class _CookingModeState extends State<CookingMode>
             });
           } else {
             if (action == 'silence') {
-              await NativeTimers.silence(_timerKey(id));
+              await NativeTimers.silence(
+                _timerKey(id),
+                timer: Map<String, dynamic>.from(running),
+              );
             } else {
-              await NativeTimers.cancel(_timerKey(id));
+              await NativeTimers.cancel(
+                _timerKey(id),
+                timer: Map<String, dynamic>.from(running),
+              );
             }
           }
           if (mounted) setState(() => _timers.remove(id));

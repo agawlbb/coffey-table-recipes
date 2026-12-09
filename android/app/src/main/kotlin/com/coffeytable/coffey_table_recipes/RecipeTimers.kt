@@ -114,7 +114,14 @@ object RecipeTimers {
                     "forgetSyncRevision" -> { TimerSyncNative.recordRevision(activity, call.argument<String>("timer_id")!!, null); result.success(null) }
                     "timerAction" -> {
                         val key = call.argument<String>("key")!!
-                        val row = rows(activity).optJSONObject(key)
+                        val all = rows(activity)
+                        if (!all.has(key)) {
+                            val fallback = call.argument<Map<String, Any?>>("timer")
+                            if (fallback != null && fallback["deadline"] is Number) {
+                                all.put(key, JSONObject(fallback)); save(activity, all)
+                            }
+                        }
+                        val row = all.optJSONObject(key)
                         if (row != null) TimerActions.action(activity, key, row.getLong("deadline"), call.argument<String>("action")!!)
                         result.success(null)
                     }

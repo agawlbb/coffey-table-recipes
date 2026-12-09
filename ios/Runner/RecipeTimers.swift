@@ -198,7 +198,12 @@ enum RecipeTimers {
                         result(saved.map { ["key": $0.key, "deadline": $0.value["deadline"] ?? 0, "title": $0.value["title"] ?? "Cooking timer", "extension_seconds": $0.value["extension_seconds"] ?? 0, "extra_offer_seconds": $0.value["extra_offer_seconds"] ?? 0, "cancelled": $0.value["cancelled"] ?? false] })
                     case "timerAction":
                         guard let key = args["key"] as? String, let action = args["action"] as? String else { throw failure("Missing timer action.") }
-                        try await serializedSync { try await timerAction(key, action) }; result(nil)
+                        try await serializedSync {
+                            if rows[key] == nil, let timer = args["timer"] as? [String: Any], timer["deadline"] is NSNumber {
+                                var saved = rows; saved[key] = timer; rows = saved
+                            }
+                            try await timerAction(key, action)
+                        }; result(nil)
                     case "cancel":
                         guard let key = args["key"] as? String else { throw failure("Missing timer.") }
                         try await serializedSync { try await cancel(key) }; result(nil)

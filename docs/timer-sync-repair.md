@@ -1,4 +1,4 @@
-# Timer controls and synchronization repair — 2.13.0 (84)
+# Timer controls and synchronization repair — 2.13.0 (85)
 
 Running cooking timers offer Cancel and Add Time. Each addition extends the
 existing deadline by the preset extra duration, which remains available for
@@ -16,7 +16,7 @@ Canonical action responses are retained before optimistic changes are removed;
 foreground native acknowledgment records confirmed revisions before clearing
 the native action. Native reconciliation repairs missing future OS alarms even
 when their server revision is unchanged, protects pending local actions, and
-serializes batches. Background iOS sending reuses restored Firebase identity and
+serializes batches. Cooking controls can also recover a missing native record from their shared timer state before applying Cancel, Silence or Add Time. Background iOS sending reuses restored Firebase identity and
 the existing bounded WebSocket connection rather than a one-second setup poll.
 Confirmed missing/ended sessions retire their native actions and alarms.
 
@@ -49,3 +49,15 @@ unvalidated extension or claim guaranteed immediate remote silencing.
 References:
 - https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app
 - https://developer.apple.com/documentation/usernotifications/modifying-content-in-newly-delivered-notifications
+
+## Candidate delivery
+
+Source f1946aa introduced the repair. Final review added missing-native-record
+recovery before delivery; the superseded iOS build 84 was cancelled before
+publication. Candidate 2.13.0 build 85 includes that correction.
+
+Affected Dart analysis and the timer/cooking/retirement files passed focused
+validation, with the changed cases repeated only after relevant corrections.
+The new behavior replaces obsolete one-use extension assertions. No complete
+test suite ran. Platform build/signature/link checks and physical acceptance
+are separate from these Dart method-channel and PHP fixture results.

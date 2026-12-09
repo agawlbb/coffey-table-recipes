@@ -97,22 +97,32 @@ class NativeTimers {
     return (row['extension_seconds'] as num?)?.toInt() ?? 0;
   }
 
-  static Future<void> extend(String key, {DateTime? now}) async {
-    final row = active.value.where((r) => r['key'] == key).firstOrNull;
+  static Future<void> extend(
+    String key, {
+    DateTime? now,
+    Map<String, dynamic>? timer,
+  }) async {
+    final row = timer ?? active.value.where((r) => r['key'] == key).firstOrNull;
     if (row == null || remainingExtension(row, now: now) <= 0) {
       throw StateError('The extra time is no longer available.');
     }
-    await act(key, isOffer(row) ? 'start_extra' : 'extend');
+    await act(key, isOffer(row) ? 'start_extra' : 'extend', timer: row);
   }
 
   static final Set<String> _acting = {};
-  static Future<void> act(String key, String action) async {
+  static Future<void> act(
+    String key,
+    String action, {
+    Map<String, dynamic>? timer,
+  }) async {
     if (!supported || !_acting.add(key)) return;
     _revision++;
     try {
       await channel.invokeMethod<void>('timerAction', {
         'key': key,
         'action': action,
+        'timer':
+            timer ?? active.value.where((r) => r['key'] == key).firstOrNull,
       });
       await onNativeAction?.call();
       await restore();
@@ -122,8 +132,10 @@ class NativeTimers {
     }
   }
 
-  static Future<void> silence(String key) => act(key, 'silence');
-  static Future<void> cancel(String key) => act(key, 'cancel');
+  static Future<void> silence(String key, {Map<String, dynamic>? timer}) =>
+      act(key, 'silence', timer: timer);
+  static Future<void> cancel(String key, {Map<String, dynamic>? timer}) =>
+      act(key, 'cancel', timer: timer);
 }
 
 class TimerSettings extends StatefulWidget {

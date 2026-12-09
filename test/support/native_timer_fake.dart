@@ -25,7 +25,14 @@ class NativeTimerFake {
         rows.add({...args});
       case 'timerAction':
         final key = args['key'];
-        final old = rows.where((r) => r['key'] == key).firstOrNull;
+        final old =
+            rows.where((r) => r['key'] == key).firstOrNull ??
+            (args['timer'] == null
+                ? null
+                : <String, dynamic>{
+                    ...Map<String, dynamic>.from(args['timer'] as Map),
+                    'key': key,
+                  });
         if (old == null) return null;
         final action = args['action'];
         if (failAction || (action == 'cancel' && failCancel)) {

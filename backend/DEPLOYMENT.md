@@ -176,3 +176,19 @@ passed. No full test suite or production recipe mutation was used for validation
 The transfer/Compose staging files and both tags on the unused previous runtime
 were removed after verification. Local image-export/cache cleanup is part of the
 combined app-release completion record.
+
+## Timer control repair — December 9, 2026
+
+Installed the single committed CookingSessions.php from source f1946aa using
+VM-prepared source and the existing vps-admin pairing; restarted only CTR.
+Installed SHA-256 matches the VM:
+676700b501367cc9b32fa84221980ab6abe3734ef82d93df512096f1c7df9b29.
+Public /ctr/health returns HTTPS 200 with status ok. Existing runtime image,
+Compose, credentials, database and persistent state were preserved. Observed
+resource settings remain 4096 CPU shares, cpu.max=max 100000, 256 MiB memory
+and memory-plus-swap, PIDs 100, zero restarts and no OOM.
+
+Local PHP syntax and isolated cooking-session fixtures passed. No production
+recipe/timer mutation was used as a smoke test. The new Silence/extra-timer
+behavior requires updated apps; locked-device delivery remains a physical
+acceptance check. No VPS staging directory, dependency or image build was used.
