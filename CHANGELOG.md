@@ -4,6 +4,8 @@ Release dates and changes are reconstructed from annotated Git tags, commit hist
 
 ## 2.13.0 — 2026-12-09
 
+Build 85; tag `v2.13.0`. Android Google Drive and signed iOS TestFlight delivery verified.
+
 - Add preset extra time repeatedly while a cooking timer is running.
 - Silence a sounding alarm, then choose when to start its extra time as a separate timer, with quiet lock-screen controls.
 - Repair timer reconciliation after reconnecting and improve native background action delivery.

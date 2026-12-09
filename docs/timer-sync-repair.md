@@ -68,3 +68,10 @@ Later-arriving timer edits still win, including Add Time after a cancellation.
 Android extra countdowns use the selected timer tone even when their offer was
 received from another device. These final backend/Android corrections do not
 change the iOS candidate's Dart or Apple source.
+
+The signed iOS retry and Android package both report source 8174269, tag
+v2.13.0. Signature, package identity and hosted native-link checks passed.
+Android delivery is checksum verified. iOS upload, VALID processing state,
+non-exempt encryption false and availability to the existing internal Family
+testers group are verified. Physical locked-device acceptance remains pending;
+immediate silent-push delivery is not guaranteed.

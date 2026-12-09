@@ -2278,8 +2278,9 @@ dependencies remain. VM free disk is 93 GiB; no disposable task artifact remains
 
 ## Timer controls and synchronization release 2.13.0 (85) — December 9, 2026
 
-Android/backend source: 8174269. iOS source: ecdf085; its iOS, Flutter,
-dependency and build files match 8174269. The visible changes are repeated Add
+Both platform packages use source 8174269, tag v2.13.0. The successful iOS
+retry checked out that source, confirmed by the signed-package verification
+report (the run metadata retains its original ecdf085 trigger). The visible changes are repeated Add
 Time while running, Silence at expiry, and a separate extra countdown started
 only when selected, with quiet native notification controls. Existing session
 expiry remains unchanged. See docs/timer-sync-repair.md for behavior, recovery,
@@ -2310,11 +2311,29 @@ CoffeyTableRecipes-2.12.1-build83.apk was trashed. Domain-root Android assetlink
 passed against the actual released APK certificate. No Android device was
 connected, so OS link resolution remains a manual check.
 
-iOS delivery is pending in workflow 48192898844. The superseded build 84 was
-cancelled and App Store Connect confirmed no upload. Build 85's first attempt
-completed the unsigned build but failed when Apple provisioning timed out for
-the existing TimerWidget profile. Only the failed job was retried, on the same
-standard runner, without changing identities, profiles or runner capacity.
+[Signed iOS workflow](https://github.com/agawlbb/coffey-table-recipes/actions/runs/48192898844)
+succeeded on its second attempt using standard xcode-27. The app and both
+extensions passed strict signatures, App Store profiles, version/build,
+encryption declaration and bundle-identity checks. Native Firebase configuration,
+production APNs and the domain-root iOS recipe association matched the actual
+exported app and signed entitlements. IPA SHA-256:
+9e4a00a7d384eeb7c770a6187460bb0bc942d1b95a24cd22a0f1d13573c58e93.
+Upload was submitted successfully at 00:44:45 UTC. Apple build
+9acdf80b-8a69-478c-8862-273fd4ad03a3 is VALID, not expired, non-exempt
+encryption false, IN_BETA_TESTING, auto-notify enabled, and available to the
+existing Family testers group. Both GitHub status-check attempts in 48198847157 hit Apple API timeouts
+(the first initially reported NOT_FOUND during processing). Direct VM API reads
+then verified the version, internal-group flag, auto-notify and ready state.
+The unchanged check-testflight.mjs evaluator returned ready=true against the
+direct Apple response; no validation rule was relaxed. Tester audience and France
+distribution restrictions were unchanged.
+
+The superseded build 84 was cancelled, and App Store Connect confirmed no upload.
+Build 85's first attempt completed unsigned compilation but timed out retrieving
+the existing TimerWidget provisioning profile. Only the failed signing job was
+retried, using the same standard runner and signing workflow. No manual identity
+or profile changes were made. Temporary keychain/credential cleanup succeeded;
+the successful upload workflow retained zero package artifacts.
 
 Cleanup verified: the local APK, task compiler caches, 12 GiB build filesystem,
 backing file, device node and both mount namespaces are clear. Original project
