@@ -61,3 +61,10 @@ validation, with the changed cases repeated only after relevant corrections.
 The new behavior replaces obsolete one-use extension assertions. No complete
 test suite ran. Platform build/signature/link checks and physical acceptance
 are separate from these Dart method-channel and PHP fixture results.
+
+Delayed Add Time delivery retains its originally selected deadline; it never
+starts another countdown automatically after that deadline has elapsed.
+Later-arriving timer edits still win, including Add Time after a cancellation.
+Android extra countdowns use the selected timer tone even when their offer was
+received from another device. These final backend/Android corrections do not
+change the iOS candidate's Dart or Apple source.

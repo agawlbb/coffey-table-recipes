@@ -96,6 +96,20 @@ try {
  expectCooking($quiet['extra_offer_seconds']===120,'A subsequent alarm offers the same extra time again');
  $range('timer',['action_id'=>'10','cancelled'=>true,'revision'=>2]);
  expectCooking($service->snapshot('1')['sessions'][0]['timers'][0]['extension_seconds']===0,'Cancellation cannot restore the range');
+ // A queued Add Time carries the user's chosen deadline. Last arrival wins,
+ // and delayed delivery must never restart an already elapsed countdown.
+ $originalDeadline=$now+1000;
+ $range('timer',['action_id'=>'10','deadline_ms'=>$originalDeadline,'extension_seconds'=>120,'cancelled'=>false]);
+ $range('timer',['action_id'=>'10','cancelled'=>true]);
+ $chosenDeadline=$originalDeadline+120000;
+ $lateBody=['action_id'=>'10','deadline_ms'=>$chosenDeadline,'extension_seconds'=>120,'extend'=>true,'cancelled'=>false];
+ $last=$range('timer',$lateBody)['session']['timers'][0];
+ expectCooking(!$last['cancelled'] && $last['deadline_ms']===$chosenDeadline,'A later Add Time wins over an earlier cancellation');
+ $now=$chosenDeadline+10000;
+ $late=$range('timer',$lateBody)['session']['timers'][0];
+ expectCooking($late['deadline_ms']===$chosenDeadline,'Delayed Add Time preserves its elapsed deadline instead of restarting');
+ $range('timer',['action_id'=>'10','cancelled'=>true,'silence'=>true,'extra_offer_seconds'=>120]);
+ expectCooking($service->snapshot('1')['sessions'][0]['timers'][0]['extra_offer_seconds']===120,'Silence remains deliverable after a delayed addition');
  // Notification actions bind to the old deadline, not a possibly unacknowledged local revision.
  $nativeId=str_repeat('4',32);$create['session_id']=$nativeId;$create['operation_id']=bin2hex(random_bytes(16));
  $service->request('1','alice','/me/cooking-sessions',$create);

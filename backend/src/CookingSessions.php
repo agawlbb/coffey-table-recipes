@@ -171,7 +171,7 @@ final class CookingSessions
                     $cancel=$body['cancelled']??null; $deadline=$body['deadline_ms']??null;
                     $extension=$body['extension_seconds']??0; $extend=$body['extend']??false;
                     if(!is_bool($extend) || !is_int($extension) || $extension<0 || $extension>604800 || ($extend && $cancel)) throw new HttpError(422,'invalid_timer','Invalid timer extension.');
-                    if (!is_bool($cancel) || (!$cancel && (!is_int($deadline) || ($deadline<=$now && ($extension<=0 || $extend || $deadline<$now-7*86400000)) || $deadline>$now+7*86400000))) throw new HttpError(422,'invalid_timer','Choose a timer between now and seven days from now.');
+                    if (!is_bool($cancel) || (!$cancel && (!is_int($deadline) || ($deadline<=$now && ($extension<=0 || $deadline<$now-7*86400000)) || $deadline>$now+7*86400000))) throw new HttpError(422,'invalid_timer','Choose a timer between now and seven days from now.');
                     $silence=($body['silence']??false)===true;
                     $offer=0;
                     if ($silence) {
@@ -179,9 +179,9 @@ final class CookingSessions
                         $offer=$body['extra_offer_seconds']??($old['cancelled']??false ? ($old['extra_offer_seconds']??0) : ($old['extension_seconds']??0));
                         if (!is_int($offer) || $offer<0 || $offer>604800) throw new HttpError(422,'invalid_timer','Invalid extra timer.');
                     } elseif ($extend) {
-                        if(!$old || $old['cancelled'] || ($old['extension_seconds']??0)<=0) throw new HttpError(409,'timer_extension_unavailable','The extra time is no longer available.');
-                        $extension=$old['extension_seconds'];
-                        if ($deadline>max($now,$old['deadline_ms'])+$extension*1000) throw new HttpError(422,'invalid_timer','Invalid timer extension.');
+                        $extension=$extension>0 ? $extension : ($old['extension_seconds']??0);
+                        if($extension<=0) throw new HttpError(409,'timer_extension_unavailable','The extra time is no longer available.');
+                        if ($deadline>max($now,$old['deadline_ms']??$now)+$extension*1000) throw new HttpError(422,'invalid_timer','Invalid timer extension.');
                     }
                     if($cancel) $extension=0;
                     $s['timers'][$key]=['timer_id'=>'session:'.$id.':'.$key,'session_id'=>$id,'action_id'=>$key,'source_device'=>'session',

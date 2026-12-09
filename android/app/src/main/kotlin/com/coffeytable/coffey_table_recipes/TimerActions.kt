@@ -70,7 +70,7 @@ object TimerActions {
             try {
                 if (starting) {
                     val all = RecipeTimers.rows(c)
-                    all.put(key, JSONObject(row.toString()).put("deadline", deadline).put("extension_seconds", extra)
+                    all.put(key, JSONObject(row.toString()).put("deadline", deadline).put("extension_seconds", extra).put("tone", RecipeTimers.tone(c))
                         .put("cancelled", false).put("extra_offer_seconds", 0))
                     RecipeTimers.save(c, all)
                     try { RecipeTimers.schedule(c, key, deadline) } catch (error: Exception) {
