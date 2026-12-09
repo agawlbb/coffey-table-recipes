@@ -192,3 +192,9 @@ Local PHP syntax and isolated cooking-session fixtures passed. No production
 recipe/timer mutation was used as a smoke test. The new Silence/extra-timer
 behavior requires updated apps; locked-device delivery remains a physical
 acceptance check. No VPS staging directory, dependency or image build was used.
+
+The final delayed-delivery correction from 8174269 was then installed through
+the same single-file procedure. Current installed SHA-256 is
+027cbd54ac89305c142728d7524c5cb4fce743c49ccb67695decbd676baeef41;
+the restarted service is healthy. This preserves the chosen deadline of a queued
+addition and last-server-arrival behavior without replaying an elapsed alarm.

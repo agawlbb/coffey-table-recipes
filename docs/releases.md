@@ -2275,3 +2275,50 @@ APK, image export, task builder cache, raw verification logs and staging are gon
 The shared VM builder is stopped with its prior cache restored. Both VPS staging
 paths and the superseded runtime are absent; active runtime and installed
 dependencies remain. VM free disk is 93 GiB; no disposable task artifact remains.
+
+## Timer controls and synchronization release 2.13.0 (85) — December 9, 2026
+
+Android/backend source: 8174269. iOS source: ecdf085; its iOS, Flutter,
+dependency and build files match 8174269. The visible changes are repeated Add
+Time while running, Silence at expiry, and a separate extra countdown started
+only when selected, with quiet native notification controls. Existing session
+expiry remains unchanged. See docs/timer-sync-repair.md for behavior, recovery,
+verification and the locked-device limitation.
+
+Focused validation passed the affected PHP cooking-session fixtures, including
+delayed additions retaining their chosen deadline, repeated additions, Silence,
+extra timers, replay, account/device access and existing expiry. The five selected
+Dart timer/cooking/retirement files passed across the focused runs; affected Dart
+formatting/analysis passed. New cases cover acknowledgment before a socket
+snapshot, offline Silence followed by extra time, and missing native records.
+Obsolete one-use assertions were corrected. No complete test suite ran. Dart
+native method-channel fakes do not exercise real AlarmKit or locked push delivery.
+
+Final backend CookingSessions.php SHA-256
+027cbd54ac89305c142728d7524c5cb4fce743c49ccb67695decbd676baeef41
+matches installed source; public health is OK. Only CTR was restarted. Existing
+runtime, configuration, credentials and data were preserved; no schema,
+dependency/image build or VPS staging was needed.
+
+Android package/version/build, non-debuggable status, manifest timer classes,
+native control payloads, compiled backend endpoint and retained signing identity
+were verified. APK size: 71,890,585 bytes. SHA-256:
+55051cf8c1ffdd221c304b8d5092f92432fc75282ece909a5c0a5c283c96605e.
+The downloaded [Drive APK](https://drive.google.com/file/d/1-yHn6s1nq8y-Fxlv3CPO2fZ-HplH-jdN/view)
+matched. The informational notification succeeded, and only
+CoffeyTableRecipes-2.12.1-build83.apk was trashed. Domain-root Android assetlinks
+passed against the actual released APK certificate. No Android device was
+connected, so OS link resolution remains a manual check.
+
+iOS delivery is pending in workflow 48192898844. The superseded build 84 was
+cancelled and App Store Connect confirmed no upload. Build 85's first attempt
+completed the unsigned build but failed when Apple provisioning timed out for
+the existing TimerWidget profile. Only the failed job was retried, on the same
+standard runner, without changing identities, profiles or runner capacity.
+
+Cleanup verified: the local APK, task compiler caches, 12 GiB build filesystem,
+backing file, device node and both mount namespaces are clear. Original project
+Gradle/Kotlin directories and installed dependencies remain. Build directory is
+empty; temporary Flutter-cache link is absent. The task-started ADB server and
+build daemons are stopped. VM free disk: 90 GiB. No local build artifact is
+retained. Physical iPhone/iPad locked-device acceptance remains pending.
